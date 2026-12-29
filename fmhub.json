@@ -8,5 +8,6 @@
   "video": "https://gonucleartechno.github.io/heavyrolla/heavyrolla.mp4",
   "image": "docs/card.png",
   "color": "#63F27A",
-  "sounds": "own: 180 AI-generated breaks"
+  "sounds": "own: 180 AI-generated breaks",
+  "verify": "hub-a4c1dbed"
 }
