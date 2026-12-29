@@ -1,10 +1,10 @@
 # HEAVY ROLLA
 
-**Drive a tank over a landscape of breakbeats, on the M-VAVE FM-1.**
+**Drive your futuristic battle-tank over a landscape of breakbeats, on the M-VAVE FM-1.**
 
 <img src="docs/card.png" width="480" alt="The HEAVY ROLLA logo over a wireframe landscape, with the tank driving toward the hills">
 
-Every hill is a different break: 180 of them, 40 with names and a spinning diamond on top. Park on a hill to loop its beat. Drive between hills and each 16th is chopped from the beats around you. Then hit the keys.
+Every hill is a different break: 180 of them, 40 with names and a spinning diamond on top. Park on a hill to loop its beat. Roll between hills and each 16th is chopped from the beats around you. Then smash the keys for FX.
 
 **[Get the beats and the cheat sheet](https://gonucleartechno.github.io/heavyrolla/)** · [Video](https://gonucleartechno.github.io/heavyrolla/heavyrolla.mp4) · [Releases](https://github.com/gonucleartechno/heavyrolla/releases)
 
