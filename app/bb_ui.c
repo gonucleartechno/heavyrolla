@@ -513,8 +513,9 @@ static void draw_empty(int upload, unsigned percent)
     row(6, upload == BB_UPLOAD_FAILED ? "  LOADING FAILED" : "  NO BEATS LOADED", AMBER);
     row(8, " OPEN THIS PAGE IN", GREEN);
     row(9, " CHROME TO ADD THEM:", GREEN);
-    row(11, "CHIMPTECHNO.GITHUB", GREEN);
-    row(12, ".IO/HEAVYROLLA", GREEN);
+    row(11, " GONUCLEARTECHNO", GREEN);
+    row(12, " .GITHUB.IO", GREEN);
+    row(13, " /HEAVYROLLA", GREEN);
 }
 
 void groove_screen_control(void)

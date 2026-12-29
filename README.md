@@ -6,14 +6,14 @@
 
 Every hill is a different break: 180 of them, 40 with names and a spinning diamond on top. Park on a hill to loop its beat. Drive between hills and each 16th is chopped from the beats around you. Then hit the keys.
 
-**[Get the beats and the cheat sheet](https://chimptechno.github.io/heavyrolla/)** · [Video](https://chimptechno.github.io/heavyrolla/heavyrolla.mp4) · [Releases](https://github.com/chimptechno/heavyrolla/releases)
+**[Get the beats and the cheat sheet](https://gonucleartechno.github.io/heavyrolla/)** · [Video](https://gonucleartechno.github.io/heavyrolla/heavyrolla.mp4) · [Releases](https://github.com/gonucleartechno/heavyrolla/releases)
 
 ## Install
 
 > **Back up first.** The beats fill the FM-1's whole user storage. Loading them erases projects, samples and voices saved by the stock or any other firmware.
 
-1. Install the `.fwsc` from [Releases](https://github.com/chimptechno/heavyrolla/releases) with [The Firmware Hub](https://thefirmwarehub.com/) or M-VAVE's updater.
-2. Open the [HEAVY ROLLA page](https://chimptechno.github.io/heavyrolla/) in Chrome or Edge with the FM-1 on USB, and press **Load the beats**. It takes about a minute, and you only do it once.
+1. Install the `.fwsc` from [Releases](https://github.com/gonucleartechno/heavyrolla/releases) with [The Firmware Hub](https://thefirmwarehub.com/) or M-VAVE's updater.
+2. Open the [HEAVY ROLLA page](https://gonucleartechno.github.io/heavyrolla/) in Chrome or Edge with the FM-1 on USB, and press **Load the beats**. It takes about a minute, and you only do it once.
 3. Press **PLAY**.
 
 To leave, install any other firmware the same way, or go back to the original V15 from [M-VAVE's workbench](https://open.m-vave.com/fm1-workbench). Restore your backup afterwards: HEAVY ROLLA's beats stay in the storage until something else writes over them.
@@ -62,4 +62,4 @@ The 1-bit audio codec follows the structure of the [SEA codec](https://github.co
 
 ## Licence
 
-The app is GPL-3.0 with M-VAVE's [FM1 SDK linking exception](LICENSE.md). The SDK engine library is M-VAVE's, under its own terms: see [THIRD_PARTY.md](THIRD_PARTY.md). An independent project, not affiliated with M-VAVE.
+The app is GPL-3.0 with M-VAVE's [FM1 SDK linking exception](LICENSE.md). The SDK engine library is M-VAVE's, under its own terms: see [THIRD_PARTY.md](THIRD_PARTY.md). Made by Go Nuclear. An independent project, not affiliated with M-VAVE.
