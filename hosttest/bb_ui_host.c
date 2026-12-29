@@ -54,7 +54,7 @@ int groove_master_update(unsigned v) { (void)v; return 0; }
 static const char *dir;
 static FILE *audio;
 static unsigned frame;
-static double samples;
+static double samples, daw, daw_bpm;                       /* a DAW sending MIDI clock, 0: none */
 static void run(unsigned ms)
 {
     for (uint32_t end = clock_ms + ms; clock_ms < end;) {
@@ -64,6 +64,7 @@ static void run(unsigned ms)
             static int32_t out[FM1_BLOCK_WORDS];
             e.decoded_this_block = 0;
             bb_render(out, FM1_BLOCK_FRAMES);
+            for (daw += daw_bpm * 24 / 60 * FM1_BLOCK_FRAMES / 44100; daw >= 1; --daw) { uint8_t tick = 0xf8; bb_sync_midi(1, &tick, 1); }
             if (e.decoded_this_block > e.decoded_peak) e.decoded_peak = e.decoded_this_block;
             for (unsigned i = 0; audio && i < FM1_BLOCK_FRAMES; ++i) { int16_t v = (int16_t)(out[2 * i] / 256); fwrite(&v, 2, 1, audio); }
         }
@@ -205,6 +206,33 @@ int main(int argc, char **argv)
     CHECK(!memcmp(&ui.spots[5], &kept, sizeof kept) && erases == 2);
     groove_screen_init();
     CHECK(!memcmp(&ui.spots[5], &kept, sizeof kept) && erases == 2);
+    /* A DAW: Start brings the title down, its tempo rules, Stop brings it back. */
+    if (ui.playing) { panel.buttons = BUTTON(PLAY); run(100); panel.buttons = 0; }
+    run(1500); CHECK(!ui.started);
+    uint8_t transport = 0xfa;
+    daw_bpm = 174; daw = 0.999; bb_sync_midi(1, &transport, 1); run(2500);
+    CHECK(ui.started && ui.playing && ui.bpm == 174 && ui.synced == 174);
+    turn(KNOB_PRESETS, 5); CHECK(ui.bpm == 174 && !strcmp(ui.word.text, "SYNC"));
+    panel.buttons = BUTTON(PLAY); run(100); panel.buttons = 0; run(900); CHECK(!ui.playing && !ui.started);
+    panel.buttons = BUTTON(PLAY); run(100); panel.buttons = 0; run(900); CHECK(ui.playing && ui.started);
+    /* Its notes are the keys, its controllers the knobs. */
+    { uint8_t n1[3] = {0x90, BB_NOTE_FIRST + 8, 100}; bb_sync_midi(1, n1, 3); run(200);
+      CHECK(ui.x == ui.spots[3].x / 10.0f && ui.y == ui.spots[3].y / 10.0f && ui.word.sign == BB_SIGN_WARP);
+      float bd = 1e9f; int want = -1; for (unsigned q = 0; q < pack.count; ++q) if (dist(q) < bd) { bd = dist(q); want = (int)q; }
+      CHECK(bb_engine_playing_region() == want);
+      uint8_t f1[3] = {0x90, BB_NOTE_FIRST + 0, 100}, f0[3] = {0x80, BB_NOTE_FIRST + 0, 0};
+      bb_sync_midi(1, f1, 3); run(300); CHECK(fx.held == 0 && ui.word.sign == BB_SIGN_BRAKE);
+      bb_sync_midi(1, f0, 3); run(300); CHECK(fx.held == -1);
+      static const uint8_t v[] = {0, 40, 61, 62, 64, 66, 67, 100, 127}; int was = -101;
+      for (unsigned q = 0; q < sizeof v; ++q) { uint8_t c[3] = {0xb3, 21, v[q]}; bb_sync_midi(1, c, 3); run(50); CHECK(ui.fx_amount[1] >= was); was = ui.fx_amount[1]; if (!q) CHECK(was == -100); if (v[q] >= 62 && v[q] <= 66) CHECK(was == 0); }
+      CHECK(was == 100); turn(KNOB2, -2); CHECK(ui.fx_amount[1] < 100 && ui.fx_amount[1] > 80);
+      uint8_t c[3] = {0xb0, 21, 64}; bb_sync_midi(1, c, 3); run(50); CHECK(ui.fx_amount[1] == 0);
+      uint8_t bl[3] = {0xb0, 24, 127}; bb_sync_midi(1, bl, 3); run(50); CHECK(ui.blend == 100); bl[2] = 32; bb_sync_midi(1, bl, 3); run(50); }
+    transport = 0xfc; bb_sync_midi(1, &transport, 1); run(900); CHECK(!ui.playing && !ui.started);
+    daw_bpm = 0; run(900); CHECK(!ui.synced && ui.bpm == 174);
+    panel.buttons = BUTTON(PLAY); run(100); panel.buttons = 0; run(900); CHECK(ui.playing);
+    turn(KNOB_PRESETS, 1); CHECK(ui.bpm == 175);
+
     /* SAVE held while switching on: the originals are back, for good. */
     clock_ms += 26 - clock_ms % 2;                            /* an even millisecond, then an odd one below */
     panel.buttons = BUTTON(SAVE);

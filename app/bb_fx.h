@@ -15,6 +15,9 @@ extern const uint8_t bb_knob_pairs[BB_KNOBS][2];     /* the knob FX left and rig
 /* Control task. Knob amounts -100..100 (the sign picks the side's effect);
  * preset -1 (none) or 0..15 while held. */
 void bb_fx_init(void);
+/* A preset held by a MIDI note (-1: none), over the panel's. Any task; heard from the next block. */
+void bb_fx_midi(int preset);
+int bb_fx_midi_held(void);
 void bb_fx_set(const int amount[BB_KNOBS], int preset, unsigned bpm);
 
 /* The engine's master clock: bar phase (2^32 = one bar), per-sample step and bar count. */

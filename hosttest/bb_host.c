@@ -57,7 +57,7 @@ int main(int argc, char **argv)
     /* 2. Render 8 bars at 160 BPM, chopping between three beats. */
     uint16_t ids[BB_MIX] = {3, 7, 11};
     uint32_t w[BB_MIX] = {32768, 19661, 13107};
-    bb_engine_weights(ids, w, 3);
+    bb_engine_weights(ids, w, 3, 0);
     bb_engine_tempo(160);
     bb_engine_play(1);
     unsigned blocks = (unsigned)(8 * 240.0 / 160 * FM1_SAMPLE_RATE / FM1_BLOCK_FRAMES);

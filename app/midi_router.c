@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception */
 #include "instrument.h"
+#include "bb.h"
 #include "fm1_engine_control.h"
 #include <string.h>
 #ifdef FM1_HOST_TEST
@@ -318,6 +319,7 @@ int groove_midi_clock_accept(unsigned source, uint8_t status)
 }
 void fm1_app_midi_received(unsigned source, const uint8_t *m, size_t n)
 {
+    if (bb_sync_midi(source, m, n)) return;                   /* clock and transport: the engine */
     if (source >= 3 || !m || !n || n > 3) return;
     unsigned clock = m[0] == 0xf8 || m[0] == 0xfa || m[0] == 0xfb || m[0] == 0xfc || m[0] == 0xf2;
     if (clock && !groove_midi_clock_accept(source, m[0])) return;

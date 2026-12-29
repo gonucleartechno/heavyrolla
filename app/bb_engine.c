@@ -20,6 +20,11 @@
  * back onto the clock when they are released. MANGLE makes a 16th play
  * another slice of the bar: its window is decoded from there, with a shift.
  *
+ * MIDI clock (24 ticks a beat) steers the beat grid when there is one: each
+ * tick is stamped with the block it arrived in, and a loop nudges the tempo
+ * until the grid sits on the ticks, so their jitter of a few ms is averaged
+ * out instead of heard.
+ *
  * The bar is chopped into a grid of 16 slices (16ths), or 12 (8th triplets)
  * while MANGLE 1/3 is held; the grid changes on a beat, where both line up. */
 #include "bb.h"
@@ -64,12 +69,41 @@ static struct {
     uint16_t wid[2][BB_MIX];
     uint32_t wcum[2][BB_MIX];
     uint8_t wn[2];
+    /* Each spot's own beats, for the black MIDI notes; over: the spot being
+     * played from here until the panel has moved there, or -1. */
+    struct { uint16_t id[BB_MIX]; uint32_t cum[BB_MIX]; uint8_t n; } spot[BB_BLACK_KEYS];
+    volatile int over, moved_to;
+    volatile unsigned moves;
+    uint32_t cut;                                /* how far into its slice the current beat came in */
     volatile int shown_region;
     volatile uint8_t shown_step;
+    uint32_t now;                                /* output samples since power-on, at the start of this block */
+    volatile uint8_t arm;                        /* PLAY pressed under a clock: start on the next tick */
 #ifdef FM1_HOST_TEST
     unsigned decoded_this_block, decoded_peak;
 #endif
 } e;
+
+/* MIDI clock: messages from the routing task to the interrupt, and the loop. */
+enum { TICKS = 96, EVENTS = 64, LOST = FM1_SAMPLE_RATE / 2, LOCK = 2 };       /* ticks a bar; samples without one; ticks to trust it */
+enum { TICK, START, CONTINUE, STOP, SPOT };      /* low 3 bits; above them a song position or a spot */
+enum { GRACE = FM1_SAMPLE_RATE / 40 };           /* a spot this late (25 ms) still takes the 16th it was meant for */
+static struct {
+    volatile uint32_t read, write, stamp[EVENTS];
+    volatile uint16_t what[EVENTS];              /* event | value << 3 */
+    volatile unsigned from; volatile uint32_t heard; uint16_t song;            /* routing task: whose clock, when last, where */
+    uint32_t last, first, seen;                  /* the interrupt: stamps of the latest and first tick, ticks since */
+    volatile uint32_t inc;                       /* the clock's tempo, as e.inc; 0: no clock */
+    int32_t nudge;                               /* added to it for now, to bring the grid onto the ticks */
+    uint32_t at;                                 /* this tick's place in the bar, 0..95 */
+    uint8_t counting, pending;                   /* at is known; begin on the next tick */
+} sy;
+static FM1_AUDIO_CODE void barrier(void)
+{
+#ifndef FM1_HOST_TEST
+    __asm__ volatile("csync" ::: "memory");
+#endif
+}
 
 static FM1_AUDIO_CODE int16_t clamp16(int32_t v) { return (int16_t)(v < -32768 ? -32768 : v > 32767 ? 32767 : v); }
 static FM1_AUDIO_CODE int16_t rd16(const uint8_t *p) { return (int16_t)(p[0] | p[1] << 8); }
@@ -183,10 +217,12 @@ static FM1_AUDIO_CODE unsigned rnd(void)
 static FM1_AUDIO_CODE int pick(void)
 {
     uint32_t r = rnd() & 0xffffU;
-    unsigned b = e.wact, n = e.wn[b];
-    int id = 0;
+    int id = 0, over = e.over;
+    unsigned b = e.wact, n = over >= 0 ? e.spot[over].n : e.wn[b];
+    const uint32_t *cum = over >= 0 ? e.spot[over].cum : e.wcum[b];
+    const uint16_t *ids = over >= 0 ? e.spot[over].id : e.wid[b];
     for (unsigned k = 0; k < n; ++k)
-        if (r < e.wcum[b][k] || k == n - 1) { id = e.wid[b][k]; break; }
+        if (r < cum[k] || k == n - 1) { id = ids[k]; break; }
     return id >= e.pack->count ? 0 : id;
 }
 
@@ -199,6 +235,7 @@ static FM1_AUDIO_CODE void enter_step(int s)
     fill(e.next, ~0U);
     struct win *t = e.prev;
     e.prev = e.cur; e.cur = e.next; e.next = t;
+    e.cut = 0;
     int n = (int)((unsigned)(s + 1) % e.grid);
     start_fill(e.next, pick(), n, bb_fx_source_step(n, e.grid, e.play_bar + (n == 0)));
     e.step = s;
@@ -206,13 +243,185 @@ static FM1_AUDIO_CODE void enter_step(int s)
     e.shown_step = (uint8_t)s;
 }
 
+/* A jump that came just after its 16th began: change over in the middle of it. */
+static FM1_AUDIO_CODE void change_now(void)
+{
+    int s = e.step;
+    uint32_t into = e.phase - (uint32_t)(((uint64_t)(uint32_t)s << 32) / e.grid);
+    if (s < 0 || e.cur->region < 0 || into > GRACE * e.inc) return;
+    struct win *t = e.prev;
+    start_fill(t, pick(), s, bb_fx_source_step(s, e.grid, e.play_bar));
+    fill(t, ~0U);
+    e.prev = e.cur; e.cur = t;
+    e.cut = into;
+    e.shown_region = t->region;
+}
+
+/* ── MIDI clock ────────────────────────────────────────────────────────── */
+static FM1_AUDIO_CODE uint32_t tick_phase(uint32_t at) { return (uint32_t)(((uint64_t)(at % TICKS) << 32) / TICKS); }
+/* Play from this phase of the bar. */
+static FM1_AUDIO_CODE void begin(uint32_t phase)
+{
+    e.arm = 0;
+    if (!e.pack) return;
+    e.phase = e.clock = phase; e.step = -1;
+    e.play_bar = e.clock_bar = 0;
+    e.grid = BB_STEPS; e.beat = ~0U;
+    for (unsigned k = 0; k < 3; ++k) { e.win[k].region = -1; e.win[k].step = -1; }
+    e.playing = 1;
+}
+static FM1_AUDIO_CODE void tick(uint32_t stamp)
+{
+    if (!sy.seen) sy.first = stamp;
+    ++sy.seen;
+    sy.last = stamp;
+    /* The first beat of ticks: the tempo is their average so far. */
+    if (sy.seen >= LOCK && sy.seen <= 25 && stamp != sy.first)
+        sy.inc = (uint32_t)(((uint64_t)(sy.seen - 1) << 32) / TICKS / (stamp - sy.first));
+    if (sy.pending) { sy.pending = 0; sy.counting = 1; begin(tick_phase(sy.at)); return; }
+    if (sy.counting) sy.at = (sy.at + 1) % TICKS;
+    if (e.arm) {                                 /* PLAY: join a running song, else start the bar here */
+        if (!sy.counting) { sy.counting = 1; sy.at = 0; }
+        begin(tick_phase(sy.at));
+        return;
+    }
+    if (!e.playing || !sy.inc) return;
+    uint32_t then = e.clock - e.inc * (e.now - stamp);           /* where the grid was when the tick came */
+    if (!sy.counting) {                          /* already playing on its own: take the nearest tick, no jump */
+        sy.counting = 1;
+        sy.at = (uint32_t)(((uint64_t)then * TICKS + 0x80000000U) >> 32) % TICKS;
+    }
+    int32_t off = (int32_t)(tick_phase(sy.at) - then);
+    if (off > (1 << 28) || off < -(1 << 28)) { begin(tick_phase(sy.at)); return; }     /* a 16th out: start over there */
+    /* Two parts: the nudge closes the gap, and the tempo itself learns from
+     * it. Quick for the first bar and when far off, then slow and steady. */
+    int32_t per_tick = (int32_t)((((uint64_t)1 << 32) / TICKS) / sy.inc);              /* samples */
+    int far = off > (int32_t)sy.inc * 600 || off < -(int32_t)sy.inc * 600;             /* 14 ms */
+    int quick = far || sy.seen < 2 * TICKS;
+    sy.nudge = off / (sy.seen <= 25 ? 5 : quick ? 10 : 25) / per_tick;
+    if (sy.seen > 25) {
+        int32_t learn = off / (quick ? 250 : 1600) / per_tick;
+        sy.inc = (uint32_t)((int32_t)sy.inc + learn);
+    }
+}
+/* Start of a block: act on what arrived, and notice when the clock has gone. */
+static FM1_AUDIO_CODE void follow(unsigned frames)
+{
+    int spot = -1;
+    barrier();
+    while (sy.read != sy.write) {
+        unsigned i = sy.read % EVENTS, what = sy.what[i];
+        uint32_t stamp = sy.stamp[i];
+        switch (what & 7U) {
+        case TICK: tick(stamp); break;
+        /* maybe another song at another tempo: measure it afresh */
+        case START: sy.at = 0; sy.pending = 1; sy.seen = 0; break;
+        case CONTINUE: sy.at = (what >> 3) * 6U % TICKS; sy.pending = 1; sy.seen = 0; break;
+        case SPOT:
+            if (!e.spot[what >> 3].n) break;
+            spot = (int)(what >> 3);             /* of a chord, only the last: each costs a decode */
+            break;
+        default: sy.pending = sy.counting = 0; e.arm = 0; e.playing = 0; e.shown_region = -1; break;
+        }
+        barrier();
+        ++sy.read;
+    }
+    if (spot >= 0) {
+        e.over = e.moved_to = spot;
+        ++e.moves;
+        if (e.playing) { change_now(); e.jump = 1; }
+    }
+    if (sy.seen && e.now - sy.last > LOST) {     /* unplugged: carry on at the same tempo */
+        if (sy.inc) e.next_inc = sy.inc;
+        sy.inc = 0; sy.nudge = 0; sy.seen = 0;
+        sy.counting = sy.pending = 0;
+        if (e.arm) begin(0);
+    }
+    e.now += frames;
+    if (sy.inc) {
+        uint32_t limit = sy.inc / (sy.seen <= 25 ? 5U : 12U);     /* how far it may bend the pitch to catch up */
+        int32_t n = sy.nudge > (int32_t)limit ? (int32_t)limit : sy.nudge < -(int32_t)limit ? -(int32_t)limit : sy.nudge;
+        e.inc = (uint32_t)((int32_t)sy.inc + n);
+    } else e.inc = e.next_inc;
+}
+
+const uint8_t bb_white_keys[BB_WHITE_KEYS] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
+const uint8_t bb_black_keys[BB_BLACK_KEYS] = {1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25};
+static uint32_t notes;                           /* white MIDI notes held; routing task, and let go by the panel */
+static volatile uint8_t cc[BB_CCS], cc_new[BB_CCS];
+
+static int post(unsigned what)
+{
+    if (sy.write - sy.read >= EVENTS) return 1;  /* the audio is not running */
+    unsigned i = sy.write % EVENTS;
+    sy.stamp[i] = e.now; sy.what[i] = (uint16_t)what;
+    barrier();
+    ++sy.write;
+    return 1;
+}
+static void note(unsigned key, int on)
+{
+    for (unsigned i = 0; on && i < BB_BLACK_KEYS; ++i)
+        if (bb_black_keys[i] == key) { (void)post(SPOT | i << 3); return; }
+    for (unsigned i = 0; i < BB_WHITE_KEYS; ++i) {
+        if (bb_white_keys[i] != key) continue;
+        notes = on ? notes | 1U << i : notes & ~(1U << i);
+        if (on) bb_fx_midi((int)i);              /* the latest wins; letting it go returns to one still held */
+        else if (bb_fx_midi_held() == (int)i) {
+            int other = -1;
+            for (unsigned k = 0; k < BB_WHITE_KEYS; ++k) if (notes >> k & 1U) other = (int)k;
+            bb_fx_midi(other);
+        }
+    }
+}
+void bb_midi_release(void) { notes = 0; bb_fx_midi(-1); }
+int bb_midi_cc(unsigned which)
+{
+    if (which >= BB_CCS || !cc_new[which]) return -1;
+    cc_new[which] = 0;
+    return cc[which];
+}
+
+int bb_sync_midi(unsigned source, const uint8_t *m, size_t n)
+{
+    if (!n) return 0;
+    unsigned what, kind = m[0] & 0xf0U;
+    if (n >= 3 && (kind == 0x80 || kind == 0x90)) {
+        if (m[1] >= BB_NOTE_FIRST) note(m[1] - BB_NOTE_FIRST, kind == 0x90 && m[2]);
+        return 1;
+    }
+    if (n >= 3 && kind == 0xb0) {
+        if (m[1] >= BB_CC_FIRST && m[1] < BB_CC_FIRST + BB_CCS) { cc[m[1] - BB_CC_FIRST] = m[2]; barrier(); cc_new[m[1] - BB_CC_FIRST] = 1; }
+        else if (m[1] == 120 || m[1] == 123) bb_midi_release();                    /* all sound / notes off */
+        return 1;
+    }
+    switch (m[0]) {
+    case 0xf8: what = TICK; break;
+    case 0xfa: what = START; sy.song = 0; break;
+    case 0xfb: what = CONTINUE | (unsigned)sy.song % BB_STEPS << 3; break;
+    case 0xfc: what = STOP; break;
+    case 0xf2: if (n >= 3) sy.song = (uint16_t)(m[1] | m[2] << 7); return 1;
+    default: return 0;
+    }
+    /* One clock at a time: the first to speak, until it goes quiet. */
+    uint32_t now = e.now;
+    if (source != sy.from && sy.heard && now - sy.heard < LOST) return 1;
+    sy.from = source; sy.heard = now | 1U;
+    return post(what);
+}
+unsigned bb_sync_bpm(void)
+{
+    uint32_t inc = sy.inc;
+    return inc ? (unsigned)(((uint64_t)inc * 240U * FM1_SAMPLE_RATE + 0x80000000U) >> 32) : 0;
+}
+
 FM1_AUDIO_CODE void bb_render(int32_t *output, unsigned frames)
 {
+    follow(frames);
     if (!e.pack || !e.playing) {
         for (unsigned i = 0; i < frames * 2U; ++i) output[i] = 0;
         return;
     }
-    e.inc = e.next_inc;
     if (e.jump) {
         e.jump = 0;
         if (e.step >= 0 && e.next->region >= 0) {
@@ -239,10 +448,11 @@ FM1_AUDIO_CODE void bb_render(int32_t *output, unsigned frames)
         int32_t n = (int32_t)(x >> 32), f = (int32_t)((x >> 21) & 0x7ffU);
         int32_t v = sample(e.cur, n, f);
         uint32_t into = e.phase - (uint32_t)(((uint64_t)(uint32_t)s << 32) / e.grid);
+        into -= e.cut;
         if (into < xf && e.prev->region >= 0 && (e.prev->region != e.cur->region || e.prev->shift != e.cur->shift)) {
             int32_t t = (int32_t)(((uint64_t)into << 14) / xf);     /* Q14: products stay in 32 bits */
             /* the previous 16th carries on; over the bar line it carries on into its next bar */
-            v = (v * t + sample(e.prev, s == 0 ? n + (int32_t)nframes : n, f) * (16384 - t)) >> 14;
+            v = (v * t + sample(e.prev, s == 0 && !e.cut ? n + (int32_t)nframes : n, f) * (16384 - t)) >> 14;
         }
         clock.phase = e.clock; clock.inc = e.inc; clock.bar = e.clock_bar;
         int32_t q = bb_fx_process(clamp16(v), &clock) * 256;   /* Q23 */
@@ -262,6 +472,8 @@ void bb_engine_bind(const struct bb_pack *pack)
 {
     e.playing = 0;
     e.pack = pack && pack->base ? pack : NULL;
+    e.over = -1;
+    for (unsigned k = 0; k < BB_BLACK_KEYS; ++k) e.spot[k].n = 0;
     if (e.pack) e.sb_bytes = e.pack->bar_bytes / ((e.pack->frames + BB_SB_FRAMES - 1) / BB_SB_FRAMES);
     e.phase = e.clock = 0;
     e.play_bar = e.clock_bar = 0;
@@ -277,20 +489,14 @@ void bb_engine_bind(const struct bb_pack *pack)
 void bb_engine_play(int on)
 {
     if (on && !e.pack) return;
-    if (!on) e.playing = 0;
-    else if (!e.playing) {
-        e.phase = e.clock = 0; e.step = -1;
-        e.play_bar = e.clock_bar = 0;
-        e.grid = BB_STEPS; e.beat = ~0U;
-        for (unsigned k = 0; k < 3; ++k) { e.win[k].region = -1; e.win[k].step = -1; }
-        e.playing = 1;
-    }
+    if (!on) e.arm = e.playing = 0;
+    else if (!e.playing) { if (sy.inc) e.arm = 1; else begin(0); }
     if (!on) e.shown_region = -1;
 }
 
-void bb_engine_weights(const uint16_t ids[BB_MIX], const uint32_t weights[BB_MIX], unsigned n)
+void bb_engine_weights(const uint16_t ids[BB_MIX], const uint32_t weights[BB_MIX], unsigned n, unsigned moves)
 {
-    if (!n) return;
+    if (!n || moves != e.moves) return;
     if (n > BB_MIX) n = BB_MIX;
     unsigned b = e.wact ^ 1U;
     uint32_t sum = 0;
@@ -301,7 +507,16 @@ void bb_engine_weights(const uint16_t ids[BB_MIX], const uint32_t weights[BB_MIX
     }
     e.wn[b] = (uint8_t)n;
     e.wact = (uint8_t)b;
+    if (moves == e.moves) e.over = -1;
 }
+void bb_engine_spot(unsigned spot, const uint16_t ids[BB_MIX], const uint32_t weights[BB_MIX], unsigned n)
+{
+    if (spot >= BB_BLACK_KEYS) return;
+    uint32_t sum = 0;
+    for (unsigned k = 0; k < n && k < BB_MIX; ++k) { sum += weights[k]; e.spot[spot].id[k] = ids[k]; e.spot[spot].cum[k] = sum > 65536U ? 65536U : sum; }
+    e.spot[spot].n = (uint8_t)(n > BB_MIX ? BB_MIX : n);
+}
+unsigned bb_engine_moves(unsigned *spot) { *spot = (unsigned)e.moved_to; return e.moves; }
 
 void bb_engine_jump(void) { e.jump = 1; }
 
@@ -313,5 +528,6 @@ void bb_engine_tempo(unsigned bpm)
     e.next_inc = (uint32_t)(((uint64_t)bpm << 32) / (240ULL * FM1_SAMPLE_RATE));
 }
 
+int bb_engine_playing(void) { return e.playing || e.arm; }
 int bb_engine_playing_region(void) { return e.playing ? e.shown_region : -1; }
 unsigned bb_engine_step(void) { return e.shown_step; }

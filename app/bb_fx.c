@@ -55,6 +55,8 @@ enum {
 struct params { uint8_t type[BB_KNOBS], amount[BB_KNOBS]; int8_t preset; uint8_t bpm_index; };
 static struct params par[2];
 static volatile uint8_t par_act;
+static volatile int8_t midi_preset = -1;
+static FM1_AUDIO_CODE int held_preset(const struct params *p) { int m = midi_preset; return m >= 0 ? m : p->preset; }
 
 struct slot {
     int choice;
@@ -133,6 +135,9 @@ static FM1_AUDIO_CODE uint32_t since_slice(const struct bb_clock *c, unsigned di
     *length = slice / c->inc;
     return (c->phase % slice) / c->inc;
 }
+#ifdef FM1_HOST_TEST
+static unsigned captures;
+#endif
 /* Copy a 1/division slice from the history, starting on a beat (where the
  * kicks and snares are, as the Pi's FX captured): this beat's if the slice
  * is already complete, else the previous beat's. Returns its length (11 kHz samples). */
@@ -141,6 +146,9 @@ static FM1_AUDIO_CODE uint32_t capture(const struct bb_clock *c, unsigned divisi
     uint32_t len_out, beat_out, since = since_slice(c, 4, &beat_out);
     (void)since_slice(c, division, &len_out);
     uint32_t start_back = since >= len_out ? since : since + beat_out;   /* output samples back to the slice start */
+#ifdef FM1_HOST_TEST
+    ++captures;
+#endif
     uint32_t len = len_out / 4U, back = start_back / 4U;
     if (len > max) len = max;
     if (len < 4) len = 4;
@@ -291,7 +299,10 @@ static FM1_AUDIO_CODE int32_t knob(struct slot *s, int32_t x, unsigned amount, c
         unsigned division = amount <= 50 ? 8U : 16U;
         uint32_t slot_out;
         (void)since_slice(c, division, &slot_out);
-        if (!s->cap_on || s->pitch_dir != dir || s->pitch_slot != slot_out) {
+        /* A MIDI clock bends the tempo a hair all the time: follow that, and only start over on a real change. */
+        uint32_t apart = s->pitch_slot > slot_out ? s->pitch_slot - slot_out : slot_out - s->pitch_slot;
+        if (s->cap_on && s->pitch_dir == dir && apart < slot_out / 8U) s->pitch_slot = slot_out;
+        else {
             s->cap_len = capture(c, division, s->cap, SLOT_CAP);
             s->cap_on = 1; s->pitch_dir = dir; s->pitch_slot = slot_out;
             s->pitch_n = 0; s->pitch_semi = 0;
@@ -428,9 +439,10 @@ FM1_AUDIO_CODE int32_t bb_fx_process(int32_t dry, const struct bb_clock *c)
         fx.hist_acc = 0;
     }
     /* preset press / release */
-    if (p->preset != fx.held) {
+    int now_held = held_preset(p);
+    if (now_held != fx.held) {
         if (fx.choice == HALF || fx.choice == BRAKE || fx.choice == STRETCH) fx.relock = 1;
-        fx.held = p->preset;
+        fx.held = now_held;
         fx.choice = -1;
         fx.ramp = 0;
         if (fx.held >= 0) {
@@ -478,16 +490,18 @@ FM1_AUDIO_CODE uint32_t bb_fx_speed(int *relock)
 FM1_AUDIO_CODE unsigned bb_fx_grid(void)
 {
     const struct params *p = &par[par_act];
-    return p->preset >= 0 && presets[p->preset].kind == P_MANGLE ? presets[p->preset].effect : BB_STEPS;
+    int held = held_preset(p);
+    return held >= 0 && presets[held].kind == P_MANGLE ? presets[held].effect : BB_STEPS;
 }
 
 FM1_AUDIO_CODE int bb_fx_source_step(int step, unsigned grid, uint32_t bar)
 {
     const struct params *p = &par[par_act];
     unsigned amount = 0, want = BB_STEPS;
-    if (p->preset >= 0) {
-        if (presets[p->preset].kind != P_MANGLE) return step;
-        amount = presets[p->preset].amount; want = presets[p->preset].effect;
+    int held = held_preset(p);
+    if (held >= 0) {
+        if (presets[held].kind != P_MANGLE) return step;
+        amount = presets[held].amount; want = presets[held].effect;
     } else
         for (unsigned k = 0; k < BB_KNOBS; ++k)
             if (p->type[k] == K_MANGLE && p->amount[k] > amount) amount = p->amount[k];
@@ -511,7 +525,7 @@ FM1_AUDIO_CODE int bb_fx_source_step(int step, unsigned grid, uint32_t bar)
 void bb_fx_init(void)
 {
     memset(&fx, 0, sizeof fx);
-    fx.held = -1; fx.choice = -1;
+    fx.held = -1; fx.choice = -1; midi_preset = -1;
     for (unsigned k = 0; k < BB_KNOBS; ++k) { fx.knob[k].flange = fx.flange_buf[0]; fx.knob[k].cap = fx.cap_buf[0]; fx.knob[k].choice = -1; }
     fx.pslot.flange = fx.flange_buf[1]; fx.pslot.cap = fx.cap_buf[1];
     memset(par, 0, sizeof par);
@@ -520,6 +534,9 @@ void bb_fx_init(void)
         for (unsigned k = 0; k < BB_KNOBS; ++k) par[b].type[k] = bb_knob_pairs[k][0];
     }
 }
+
+void bb_fx_midi(int preset) { midi_preset = (int8_t)(preset < 0 || preset >= BB_PRESETS ? -1 : preset); }
+int bb_fx_midi_held(void) { return midi_preset; }
 
 void bb_fx_set(const int amount[BB_KNOBS], int preset, unsigned bpm)
 {

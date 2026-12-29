@@ -36,11 +36,25 @@ To leave, install any other firmware the same way, or go back to the original V1
 | **KNOB3** | Stretch ← off → flanger |
 | **KNOB4** | Slow siren ← off → fast siren |
 | **EDIT** | All four knobs off |
-| **PRESETS** | Tempo |
+| **PRESETS** | Tempo (a MIDI clock takes over while there is one) |
 | **ALGORITHM** | Blend: how far neighbouring beats mix in |
 | **SELECT** | Screen colour |
 | **HOME** | Warp to a random beat |
 | **MASTER** | Volume |
+
+## MIDI sync
+
+HEAVY ROLLA follows MIDI clock over USB, the MIDI input or Bluetooth. Turn on clock (sync) output to the FM-1 in your DAW or drum machine: its tempo, Start, Stop, Continue and song position all work. If everything sounds slightly late, use your DAW's MIDI clock offset. It does not send clock.
+
+Notes and controllers work too, on any channel, so a DAW can play it:
+
+| MIDI | What it does |
+| --- | --- |
+| Notes 53–79 | The FM-1's own keys. Black notes switch to a spot on the 16th they are on, white notes hold an FX |
+| CC 20, 21, 22, 23 | KNOB1–4: 0–63 one side, 64 off, 65–127 the other |
+| CC 24 | Blend |
+
+Notes 53–79 are F3–G5 on the FM-1, but many DAWs, such as Ableton Live, call them F2–G4.
 
 ## The beats
 

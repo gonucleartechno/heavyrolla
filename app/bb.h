@@ -32,9 +32,28 @@ float bb_pack_spacing(const struct bb_pack *pack);
 void bb_engine_bind(const struct bb_pack *pack);    /* NULL: silence */
 void bb_engine_play(int on);
 /* Beats mixed at the tank's position: ids and weights (sum 65536), strongest first. */
-void bb_engine_weights(const uint16_t ids[BB_MIX], const uint32_t weights[BB_MIX], unsigned n);
+/* moves: bb_engine_moves when the place was read; ignored if a note has moved it since. */
+void bb_engine_weights(const uint16_t ids[BB_MIX], const uint32_t weights[BB_MIX], unsigned n, unsigned moves);
 void bb_engine_jump(void);                          /* after posting new weights: play them from the next 16th */
 void bb_engine_tempo(unsigned bpm);
+/* MIDI in. bb_sync_midi: routing task, every short message; returns 1 for the
+ * ones it keeps: clock and transport, notes and the knobs' controllers. Start, Continue (with
+ * Song Position) and Stop work the engine directly, so they land on the tick;
+ * the panel task sees them through bb_engine_playing. */
+/* Notes are the panel's keys (F3 = 53 .. G5 = 79), on any channel. A black one
+ * plays its spot at once, on the 16th it arrived with; the panel task moves
+ * the tank after it (bb_engine_moves counts them). bb_engine_spot: the beats
+ * and weights of each spot, kept up to date by the panel task (n 0: empty). */
+enum { BB_NOTE_FIRST = 53, BB_BLACK_KEYS = 11, BB_WHITE_KEYS = 16, BB_CC_FIRST = 20, BB_CCS = 5 };
+extern const uint8_t bb_black_keys[BB_BLACK_KEYS], bb_white_keys[BB_WHITE_KEYS];   /* from F3 */
+void bb_engine_spot(unsigned spot, const uint16_t ids[BB_MIX], const uint32_t weights[BB_MIX], unsigned n);
+unsigned bb_engine_moves(unsigned *spot);
+void bb_midi_release(void);                         /* let go of every MIDI note */
+/* CC 20..23: the FX knobs (64 = off), 24: blend. A changed value once, else -1. */
+int bb_midi_cc(unsigned which);
+int bb_sync_midi(unsigned source, const uint8_t *message, size_t bytes);
+unsigned bb_sync_bpm(void);                         /* the clock's tempo, rounded; 0: no clock */
+int bb_engine_playing(void);
 int bb_engine_playing_region(void);                 /* beat of the current 16th, -1 if stopped */
 unsigned bb_engine_step(void);
 FM1_AUDIO_CODE void bb_render(int32_t *output, unsigned frames);

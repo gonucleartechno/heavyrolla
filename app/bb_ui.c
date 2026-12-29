@@ -6,7 +6,7 @@
  * Drive the tank over the breakbeats; you hear the hill you are on:
  *   OCT- / OCT+ steer, GLO drives, REC reverses (let go to stop),
  *   KNOB1..4 an effect each side of centre, EDIT centres them all,
- *   PRESETS tempo, ALGORITHM blend with the neighbours, SELECT colour,
+ *   PRESETS tempo (a MIDI clock takes over: it also starts and stops), ALGORITHM blend with the neighbours, SELECT colour,
  *   PLAY starts, and stops back at the title, HOME a random beat,
  *   white keys: 16 FX while held (the last pressed wins),
  *   FX button: a random one while held,
@@ -38,9 +38,10 @@ enum { RESET_MS = 700 };                         /* SAVE down this soon after st
 enum { SELECT_MS = 10000 };                      /* how long SAVE waits for a slot */
 enum { KNOB_DEAD = 10, KNOB_REST_MS = 350 };     /* the knobs' stop at centre: width each side, and pause */
 
-/* Keys of the F3..G5 strip (bits 0..26): 16 white (presets), 11 black (saved breaks). */
-static const uint8_t white_keys[BB_PRESETS] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};
-static const uint8_t black_keys[BB_SPOTS] = {1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25};
+/* Keys of the F3..G5 strip (bits 0..26): 16 white (presets), 11 black (spots); also MIDI notes. */
+#define white_keys bb_white_keys
+#define black_keys bb_black_keys
+_Static_assert(BB_PRESETS == BB_WHITE_KEYS && BB_SPOTS == BB_BLACK_KEYS, "one key each");
 
 static struct bb_pack pack;
 /* A word on its way in, up, or on its way out. */
@@ -52,6 +53,8 @@ static struct {
     unsigned bpm, blend;
     uint32_t last_ms, prev_buttons, prev_keys, prev_leds, rng, title_ms, start_ms, ready_ms;
     uint32_t turned_ms[FM1_NENC_BB], centred_ms[BB_KNOBS];
+    unsigned synced;                             /* the MIDI clock's tempo, 0: none */
+    unsigned moves, spot_turn;                   /* spots played by MIDI notes so far; the next spot to prepare */
     int jumped;                                  /* moved in one go: the sound follows at once */
     int spot_count, preset, random_preset, shown_preset;
     int drew_3d, frame_done;                     /* the 3D view drew last (the text cache is stale) */
@@ -141,33 +144,32 @@ static void sin_cos_deg(float deg, float *s, float *c)
     *s = a * (1 - a2 / 6 * (1 - a2 / 20 * (1 - a2 / 42 * (1 - a2 / 72 * (1 - a2 / 110)))));
     *c = 1 - a2 / 2 * (1 - a2 / 12 * (1 - a2 / 30 * (1 - a2 / 56 * (1 - a2 / 90 * (1 - a2 / 132)))));
 }
-static float dist(unsigned i)
+static float dist_from(float x, float y, unsigned i)
 {
     float ax, ay;
     bb_anchor(&pack, i, &ax, &ay, NULL);
-    float dx = wrap_dist(ui.x - ax, bound(1) - bound(0)), dy = wrap_dist(ui.y - ay, bound(3) - bound(2));
+    float dx = wrap_dist(x - ax, bound(1) - bound(0)), dy = wrap_dist(y - ay, bound(3) - bound(2));
     return fsqrt(dx * dx + dy * dy);
 }
+static float dist(unsigned i) { return dist_from(ui.x, ui.y, i); }
 static unsigned rnd(void)
 {
     uint32_t r = ui.rng ? ui.rng : 0x9e3779b9U;
     r ^= r << 13; r ^= r >> 17; r ^= r << 5;
     return ui.rng = r;
 }
-/* The 4 nearest beats and their mix weights, posted to the engine. */
-static void post_weights(void)
+/* The beats nearest a place, and how much of each to mix there. */
+static unsigned mix_at(float x, float y, uint16_t ids[BB_MIX], uint32_t w[BB_MIX])
 {
-    uint16_t ids[BB_MIX];
     float d[BB_MIX];
     unsigned n = 0;
     for (unsigned i = 0; i < pack.count; ++i) {
-        float di = dist(i);
+        float di = dist_from(x, y, i);
         unsigned k = n < BB_MIX ? n++ : BB_MIX;
         if (k == BB_MIX) { if (di >= d[BB_MIX - 1]) continue; k = BB_MIX - 1; }
         while (k > 0 && d[k - 1] > di) { d[k] = d[k - 1]; ids[k] = ids[k - 1]; --k; }
         d[k] = di; ids[k] = (uint16_t)i;
     }
-    uint32_t w[BB_MIX];
     float width = ui.blend / 100.0f * 2.2f * ui.spacing, total = 0, f[BB_MIX];   /* blend 100: ~2 beats deep */
     for (unsigned k = 0; k < n; ++k) {
         float t = width > 0.01f ? 1.0f - (d[k] - d[0]) / width : (k ? 0.0f : 1.0f);
@@ -175,7 +177,18 @@ static void post_weights(void)
         total += f[k];
     }
     for (unsigned k = 0; k < n; ++k) w[k] = (uint32_t)(f[k] / total * 65536.0f);
-    bb_engine_weights(ids, w, n);
+    return n;
+}
+static void post_weights(void)
+{
+    uint16_t ids[BB_MIX];
+    uint32_t w[BB_MIX];
+    unsigned n = mix_at(ui.x, ui.y, ids, w);
+    bb_engine_weights(ids, w, n, ui.moves);
+    /* and one spot's, in turn: a black MIDI note plays it without waiting for us */
+    unsigned i = ui.spot_turn = (ui.spot_turn + 1U) % BB_SPOTS;
+    n = (int)i < ui.spot_count ? mix_at(ui.spots[i].x / 10.0f, ui.spots[i].y / 10.0f, ids, w) : 0;
+    bb_engine_spot(i, ids, w, n);
 }
 static void jump_to(unsigned anchor)
 {
@@ -340,7 +353,46 @@ static void stop(uint32_t now)
     ui.saving = 0; ui.preset = ui.shown_preset = ui.near = -1;
     ui.word.text = ui.place.text = NULL;
     bb_engine_play(0);
+    bb_midi_release();
     lights_out();
+}
+
+/* A black MIDI note has already changed the sound: bring the tank there. */
+static void follow_notes(uint32_t now)
+{
+    unsigned spot, moves = bb_engine_moves(&spot);
+    if (moves != ui.moves && (int)spot < ui.spot_count) {
+        jump_to_spot(&ui.spots[spot]);
+        ui.near = -1;
+        if (ui.started) sign(BB_SIGN_WARP, 0, now, 400U);
+    }
+    ui.moves = moves;
+    for (unsigned k = 0; k < BB_KNOBS; ++k) {    /* controllers turn the FX knobs: 64, or next to it, is off */
+        int v = bb_midi_cc(k);
+        if (v < 0) continue;
+        int a = v < 62 ? (v - 62) * 100 / 62 : v > 66 ? (v - 66) * 100 / 61 : 0;
+        if (a == ui.fx_amount[k]) continue;
+        ui.fx_amount[k] = a;
+        ui.fx_turn[k] = a > 0 ? a + KNOB_DEAD : a < 0 ? a - KNOB_DEAD : 0;
+        if (ui.started) sign(a ? knob_signs[bb_knob_pairs[k][a > 0]] : BB_SIGN_OFF, a < 0 ? -a : a, now, 600U);
+    }
+    int blend = bb_midi_cc(BB_KNOBS);
+    if (blend >= 0) {
+        ui.blend = (unsigned)blend * 100U / 127U;
+        if (ui.started) sign(BB_SIGN_BLEND, (int)ui.blend, now, 600U);
+    }
+}
+
+/* A MIDI clock sets the tempo, and may have started or stopped the engine. */
+static void follow_clock(uint32_t now)
+{
+    unsigned bpm = bb_sync_bpm();
+    if (bpm && !ui.synced) show(&ui.word, "SYNC", BB_SIGN_TEXT, 0, now, 900U);
+    if (bpm) ui.bpm = bpm < 40 ? 40 : bpm > 295 ? 295 : bpm;
+    ui.synced = bpm;
+    int on = bb_engine_playing();
+    if (on && !ui.playing) start(now);
+    else if (!on && ui.playing) stop(now);
 }
 
 /* Announce a named beat once when the tank reaches it. */
@@ -388,7 +440,8 @@ static void controls(uint32_t now, float dt)
     }
     if (pressed & BUTTON(PLAY)) { stop(now); return; }
 
-    if (c.encoders[KNOB_PRESETS]) {
+    if (c.encoders[KNOB_PRESETS] && ui.synced) show(&ui.word, "SYNC", BB_SIGN_TEXT, 0, now, 900U);
+    else if (c.encoders[KNOB_PRESETS]) {
         int bpm = (int)ui.bpm + accel(KNOB_PRESETS, c.encoders[KNOB_PRESETS], now);
         ui.bpm = (unsigned)(bpm < 60 ? 60 : bpm > 240 ? 240 : bpm);
         bb_engine_tempo(ui.bpm);
@@ -417,9 +470,11 @@ static void controls(uint32_t now, float dt)
     }
     if (pressed & BUTTON(FX)) ui.random_preset = (int)(rnd() % BB_PRESETS);
     int preset = ui.preset >= 0 ? ui.preset : (c.buttons & BUTTON(FX)) ? ui.random_preset : -1;
+    int panel_preset = preset;
+    if (bb_fx_midi_held() >= 0) preset = bb_fx_midi_held();          /* heard already: just show it */
     if (preset != ui.shown_preset) { ui.shown_preset = preset; if (preset >= 0) ui.word.text = NULL; }   /* slam in anew */
     if (preset >= 0) sign(preset_signs[preset].sign, preset_signs[preset].amount, now, 60U);
-    bb_fx_set(ui.fx_amount, preset, ui.bpm);
+    bb_fx_set(ui.fx_amount, panel_preset, ui.bpm);
 
     if (pressed & BUTTON(HOME)) {
         jump_to(rnd() % pack.count);
@@ -542,6 +597,8 @@ void groove_screen_control(void)
     }
     if (!ui.have_pack) { draw_empty(failed ? BB_UPLOAD_FAILED : 0, 0); return; }
     if (bb_view_build(20) < 100) { ui.title_ms = now; return; }     /* a second or so, once */
+    follow_clock(now);
+    follow_notes(now);
     controls(now, dt);
     post_weights();
     if (ui.jumped) { ui.jumped = 0; bb_engine_jump(); }
