@@ -62,7 +62,9 @@ static void run(unsigned ms)
         clock_ms += 25;
         for (samples += 25 * 44.1; samples >= FM1_BLOCK_FRAMES; samples -= FM1_BLOCK_FRAMES) {
             static int32_t out[FM1_BLOCK_WORDS];
+            e.decoded_this_block = 0;
             bb_render(out, FM1_BLOCK_FRAMES);
+            if (e.decoded_this_block > e.decoded_peak) e.decoded_peak = e.decoded_this_block;
             for (unsigned i = 0; audio && i < FM1_BLOCK_FRAMES; ++i) { int16_t v = (int16_t)(out[2 * i] / 256); fwrite(&v, 2, 1, audio); }
         }
         if (dir && clock_ms % 100 == 0) {
@@ -137,7 +139,36 @@ int main(int argc, char **argv)
     run(1500);
     turn(KNOB_PRESETS, -10); CHECK(ui.bpm < 160); run(1000);
     panel.keys = 1U << black_keys[3]; run(100); panel.keys = 0; run(2500);
-    CHECK(ui.pending_spot == -1 && ui.near >= 0 && ui.x == ui.spots[3].x / 10.0f);
+    CHECK(ui.near >= 0 && ui.x == ui.spots[3].x / 10.0f);
+    /* Juggling: a break starts on the next 16th, wherever the bar is, and the
+     * bar carries on as if nothing had happened. */
+    unsigned before = e.decoded_peak;                       /* at PLAY: a whole 16th at once */
+    e.decoded_peak = 0;
+    double worst = 0;
+    for (unsigned i = 0; i < 40; ++i) {
+        run(75 + 25 * (i % 7));
+        unsigned key = (i * 5) % BB_SPOTS;
+        uint32_t clock0 = e.clock, bar0 = e.clock_bar;
+        uint32_t t0 = clock_ms;
+        panel.keys = 1U << black_keys[key];
+        int want = -1, waited = 0;
+        for (; waited < 400; waited += 25) {
+            run(25); panel.keys = 0;
+            if (want < 0) {                                  /* the beat nearest the spot */
+                float best = 1e9f;
+                for (unsigned a = 0; a < pack.count; ++a) if (dist(a) < best) { best = dist(a); want = (int)a; }
+            }
+            if (bb_engine_playing_region() == want) break;
+        }
+        CHECK(waited < 150);
+        if (waited + 25 > worst) worst = waited + 25;
+        double bars = (e.clock_bar - bar0) + ((double)e.clock - clock0) / 4294967296.0, expected = (clock_ms - t0) / 1000.0 * ui.bpm / 240;
+        CHECK(bars - expected < 0.01 && expected - bars < 0.01);
+        CHECK(e.phase == e.clock);
+    }
+    printf("juggling: new break heard within %.0f ms at %u BPM (a 16th is %.0f ms); most decoded in a block: %u samples (starting to play: %u)\n",
+           worst, ui.bpm, 15000.0 / ui.bpm, e.decoded_peak, before);
+    CHECK(e.decoded_peak <= before);
     /* Drive off, SAVE and pick a slot, jump away and back. */
     panel.buttons = BUTTON(GLO); run(1200); panel.buttons = 0; run(500);
     x = ui.x; y = ui.y;
@@ -148,7 +179,7 @@ int main(int argc, char **argv)
     CHECK(!ui.saving && !(lights[0] >> (14 + black_keys[2]) & 1U));      /* pressed again: never mind */
     panel.buttons = BUTTON(SAVE); run(100); panel.buttons = 0; run(1200);
     panel.keys = 1U << black_keys[5]; run(100); CHECK(ui.word.sign == BB_SIGN_SAVE && !ui.saving); panel.keys = 0; run(1200);
-    CHECK(ui.pending_spot == -1 && ui.x == x && ui.y == y && erases == 1);
+    CHECK(ui.x == x && ui.y == y && erases == 1);
     panel.keys = 1U << black_keys[0]; run(100); panel.keys = 0; run(2000);
     CHECK(ui.x != x);
     panel.keys = 1U << black_keys[5]; run(100); panel.keys = 0; run(2000);

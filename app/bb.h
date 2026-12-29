@@ -33,10 +33,10 @@ void bb_engine_bind(const struct bb_pack *pack);    /* NULL: silence */
 void bb_engine_play(int on);
 /* Beats mixed at the tank's position: ids and weights (sum 65536), strongest first. */
 void bb_engine_weights(const uint16_t ids[BB_MIX], const uint32_t weights[BB_MIX], unsigned n);
+void bb_engine_jump(void);                          /* after posting new weights: play them from the next 16th */
 void bb_engine_tempo(unsigned bpm);
 int bb_engine_playing_region(void);                 /* beat of the current 16th, -1 if stopped */
 unsigned bb_engine_step(void);
-int bb_engine_last_slice(void);                     /* in the bar's last slice: jumps land next */
 FM1_AUDIO_CODE void bb_render(int32_t *output, unsigned frames);
 
 /* bb_upload.c. sysex: routing task (queues only); poll: control task. */

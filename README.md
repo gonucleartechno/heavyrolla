@@ -28,7 +28,7 @@ To leave, install any other firmware the same way, or go back to the original V1
 | **PLAY** | Start. Again: stop, back at the logo |
 | **White keys** | 16 FX, while held: braker, stutter 16, stutter triplet, stutter 32, pitch down, pitch up, gate, filter down, filter up, mangle, flange, deep flange, half speed, quarter speed, echo, reverse |
 | **FX** | A random one of those, while held |
-| **Black keys** | Jump to one of 11 spots, on the next bar |
+| **Black keys** | Jump to one of 11 spots. The break switches on the next 16th, in time, so you can juggle them |
 | **SAVE**, then a black key | Save where you are to that key. SAVE again cancels |
 | **SAVE** held while switching on | Put the original 11 spots back |
 | **KNOB1** | Low pass ← off → high pass |

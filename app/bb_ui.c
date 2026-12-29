@@ -10,7 +10,7 @@
  *   PLAY starts, and stops back at the title, HOME a random beat,
  *   white keys: 16 FX while held (the last pressed wins),
  *   FX button: a random one while held,
- *   black keys: jump to one of 11 spots at the next bar,
+ *   black keys: jump to one of 11 spots, mid-bar and in time,
  *   SAVE, then a black key: save where you are there (SAVE again: never mind).
  *   Holding SAVE while switching on puts the original 11 back.
  * The screen is the 3D view with line drawings that act out the FX; plain text only while
@@ -52,7 +52,8 @@ static struct {
     unsigned bpm, blend;
     uint32_t last_ms, prev_buttons, prev_keys, prev_leds, rng, title_ms, start_ms, ready_ms;
     uint32_t turned_ms[FM1_NENC_BB], centred_ms[BB_KNOBS];
-    int spot_count, pending_spot, preset, random_preset, shown_preset;
+    int jumped;                                  /* moved in one go: the sound follows at once */
+    int spot_count, preset, random_preset, shown_preset;
     int drew_3d, frame_done;                     /* the 3D view drew last (the text cache is stale) */
     unsigned theme;
     float pitch, roll;
@@ -260,7 +261,6 @@ void groove_screen_init(void)
     memset(&ui, 0, sizeof ui);
     memset(ui.shown, 0, sizeof ui.shown);
     ui.bpm = 160; ui.blend = 25; ui.heading = 45; ui.near = -1;
-    ui.pending_spot = -1;
     ui.preset = ui.shown_preset = -1;
     ui.rng = fm1_millis() | 1U;
     bb_fx_init();
@@ -337,7 +337,7 @@ static void stop(uint32_t now)
     ui.playing = ui.started = 0; ui.closing = 1;
     ui.title_ms = now;
     ui.speed = ui.turn = 0;
-    ui.saving = 0; ui.pending_spot = ui.preset = ui.shown_preset = ui.near = -1;
+    ui.saving = 0; ui.preset = ui.shown_preset = ui.near = -1;
     ui.word.text = ui.place.text = NULL;
     bb_engine_play(0);
     lights_out();
@@ -423,6 +423,7 @@ static void controls(uint32_t now, float dt)
 
     if (pressed & BUTTON(HOME)) {
         jump_to(rnd() % pack.count);
+        ui.jumped = 1;
         sign(BB_SIGN_WARP, 0, now, 700U);
     }
     /* SAVE, then a black key, saves this place there. A black key alone jumps. */
@@ -438,17 +439,14 @@ static void controls(uint32_t now, float dt)
             ui.spots[i] = here;
             if ((int)i >= ui.spot_count) ui.spot_count = (int)i + 1;
             sign(bb_spots_save(&pack, ui.spots) ? BB_SIGN_OFF : BB_SIGN_SAVE, 0, now, 1000U);
-        } else if ((int)i < ui.spot_count) ui.pending_spot = (int)i;
+        } else if ((int)i < ui.spot_count) {
+            jump_to_spot(&ui.spots[i]);
+            ui.near = -1;
+            ui.jumped = 1;
+            sign(BB_SIGN_WARP, 0, now, 400U);
+        }
     }
     if (ui.saving && (!ui.word.text || ui.word.text == select_slot)) show(&ui.word, select_slot, BB_SIGN_TEXT, 0, now, 100U);
-    /* Jumps land on the bar line (or at once when stopped). */
-    if (ui.pending_spot >= 0 && (!ui.playing || bb_engine_last_slice())) {
-        jump_to_spot(&ui.spots[ui.pending_spot]);
-        ui.pending_spot = -1;
-        ui.near = -1;
-        sign(BB_SIGN_WARP, 0, now, 400U);
-    }
-
     /* Lights: the keys and buttons in use, PLAY while playing, SAVE and the slots while choosing one. */
     uint32_t slot_keys = 0;
     for (unsigned i = 0; i < BB_SPOTS; ++i) slot_keys |= 1U << black_keys[i];
@@ -546,6 +544,7 @@ void groove_screen_control(void)
     if (bb_view_build(20) < 100) { ui.title_ms = now; return; }     /* a second or so, once */
     controls(now, dt);
     post_weights();
+    if (ui.jumped) { ui.jumped = 0; bb_engine_jump(); }
     draw3d(now);
 }
 

@@ -8,7 +8,9 @@
  * the weights the panel posts, and that 16th of its bar is decoded (fm1codec
  * superblocks of 640 samples, read through the mapped flash) a few 20-sample
  * groups per block while the current 16th plays, so the decoding cost is
- * spread evenly instead of landing in one block. Three windows rotate:
+ * spread evenly instead of landing in one block. A jump to another place
+ * (bb_engine_jump) picks and decodes it again, so the switch lands on the
+ * very next 16th, at the same point of the bar. Three windows rotate:
  * prev (kept for a short crossfade into a different beat), cur, next.
  * Samples are read with 4-point Hermite interpolation, which also follows
  * the tempo.
@@ -45,7 +47,8 @@ struct win {
 
 static struct {
     const struct bb_pack *pack;
-    volatile uint8_t playing;
+    volatile uint8_t playing, jump;
+    uint8_t hurry;                               /* the next 16th was picked again: decode it faster */
     uint32_t phase, inc;                         /* play position and per-sample step (2^32 = one bar) */
     uint32_t clock, clock_bar, play_bar;         /* the beat grid: phase and bar counts */
     volatile uint32_t next_inc;
@@ -210,6 +213,14 @@ FM1_AUDIO_CODE void bb_render(int32_t *output, unsigned frames)
         return;
     }
     e.inc = e.next_inc;
+    if (e.jump) {
+        e.jump = 0;
+        if (e.step >= 0 && e.next->region >= 0) {
+            int s = e.next->step;
+            start_fill(e.next, pick(), s, bb_fx_source_step(s, e.grid, e.play_bar + (s == 0)));
+            e.hurry = 1;
+        }
+    }
     uint32_t nframes = e.pack->frames, xf = (uint32_t)XF * e.inc;
     struct bb_clock clock;
     for (unsigned i = 0; i < frames; ++i) {
@@ -243,7 +254,8 @@ FM1_AUDIO_CODE void bb_render(int32_t *output, unsigned frames)
         if (e.clock + e.inc < e.clock) ++e.clock_bar;
         e.clock += e.inc;
     }
-    if (!filled(e.next)) fill(e.next, BUDGET);                  /* the next 16th, a slice per block */
+    if (!filled(e.next)) fill(e.next, e.hurry ? 2 * BUDGET : BUDGET);   /* the next 16th, a slice per block */
+    else e.hurry = 0;
 }
 
 void bb_engine_bind(const struct bb_pack *pack)
@@ -291,6 +303,8 @@ void bb_engine_weights(const uint16_t ids[BB_MIX], const uint32_t weights[BB_MIX
     e.wact = (uint8_t)b;
 }
 
+void bb_engine_jump(void) { e.jump = 1; }
+
 void bb_engine_tempo(unsigned bpm)
 {
     if (bpm < 40) bpm = 40;
@@ -301,4 +315,3 @@ void bb_engine_tempo(unsigned bpm)
 
 int bb_engine_playing_region(void) { return e.playing ? e.shown_region : -1; }
 unsigned bb_engine_step(void) { return e.shown_step; }
-int bb_engine_last_slice(void) { return e.shown_step + 1U == e.grid; }
