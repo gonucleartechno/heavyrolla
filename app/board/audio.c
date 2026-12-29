@@ -3,6 +3,7 @@
 #include "fm1_gpio.h"
 #include "fm1_engine_control.h"
 #include "audio_output.h"
+#include "bb.h"
 #include <string.h>
 
 #define DMA_ALIGNED __attribute__((aligned(32)))
@@ -10,7 +11,7 @@ static int32_t receive[2][FM1_BLOCK_WORDS] DMA_ALIGNED;
 static int32_t transmit[2][FM1_BLOCK_WORDS] DMA_ALIGNED;
 static int32_t rendered[FM1_BLOCK_WORDS] DMA_ALIGNED;
 static struct fm1_audio_stats statistics;
-static uint32_t block_ticks, previous_tick;
+static uint32_t block_ticks, previous_tick, load_sum, load_blocks;
 static uint8_t initialized, previous_valid;
 static volatile unsigned mute_depth;
 
@@ -39,11 +40,8 @@ FM1_AUDIO_CODE __attribute__((interrupt(""))) void fm1_audio_irq(void)
     if (interval < block_ticks - (block_ticks >> 3)) { ++statistics.short_intervals; return; }
     if (interval > block_ticks + (block_ticks >> 3)) { ++statistics.overruns; return; }
     half = fm1_audio_free_half();
-    /* The library renders the instrument; APP mixes external audio. */
-    if (fm1_engine_render(rendered, FM1_BLOCK_FRAMES) != 0) {
-        ++statistics.overruns;
-        return;
-    }
+    /* HEAVY ROLLA renders instead of the library's instrument; APP mixes external audio. */
+    bb_render(rendered, FM1_BLOCK_FRAMES);
     fm1_output_mix(rendered);
     uint32_t flags = fm1_audio_irq_save();
     if (fm1_audio_half_owned(half) &&
@@ -60,6 +58,7 @@ FM1_AUDIO_CODE __attribute__((interrupt(""))) void fm1_audio_irq(void)
     }
     used = elapsed(start, FM1_AUDIO_TIMER_COUNT);
     if (used > statistics.peak_ticks) statistics.peak_ticks = used;
+    load_sum += used; ++load_blocks;
     ++statistics.blocks;
 }
 void fm1_audio_suspend(void)
@@ -109,6 +108,17 @@ int fm1_audio_start(void)
     FM1_ALNK_CON0 |= 1U << 11;
     initialized = 1;
     return 0;
+}
+/* Average and peak time spent in this interrupt since the last call, in
+ * permille of one block. */
+void fm1_audio_load(unsigned *average, unsigned *peak)
+{
+    uint32_t flags = fm1_device_irq_save();
+    uint32_t top = statistics.peak_ticks, sum = load_sum, blocks = load_blocks;
+    statistics.peak_ticks = 0; load_sum = 0; load_blocks = 0;
+    fm1_device_irq_restore(flags);
+    *average = block_ticks && blocks ? (unsigned)((uint64_t)sum * 1000U / blocks / block_ticks) : 0;
+    *peak = block_ticks ? (unsigned)((uint64_t)top * 1000U / block_ticks) : 0;
 }
 void fm1_audio_stats_read(struct fm1_audio_stats *out)
 {

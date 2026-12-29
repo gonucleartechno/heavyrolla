@@ -1,66 +1,65 @@
-# FM1 Open V14
+# HEAVY ROLLA
 
-English · [简体中文](README.zh-CN.md)
+**Drive a tank over a landscape of breakbeats, on the M-VAVE FM-1.**
 
-8 tracks, 8 sample slots, 16 FX demos; binary SDK included.
+![The HEAVY ROLLA title screen](docs/card.png)
 
-[Workbench and development kit](https://open.m-vave.com/fm1-workbench) · [Official forum](https://forum.m-vave.com)
+Every hill is a different break: 180 of them, 40 with names and a spinning diamond on top. Park on a hill to loop its beat. Drive between hills and each 16th is chopped from the beats around you. Then hit the keys.
 
-Use the workbench to update firmware, preview the instrument and manage projects, samples and DX7 voices. Select "Source + SDK" to download the development kit matching the online release. Back up projects, voices and samples before updating, and keep the device powered during writes.
+**[Get the beats and the cheat sheet](https://chimptechno.github.io/heavyrolla/)** · [Video](https://chimptechno.github.io/heavyrolla/heavyrolla.mp4) · [Releases](https://github.com/chimptechno/heavyrolla/releases)
 
-## V14 features
+## Install
 
-- **DX7 library:** 128 voices in four groups of 32, with the M-VAVE FM1 original V15 factory voices and order. Saved user banks take priority. DX7 single-voice and 32-voice bank SysEx import/export is supported; extension parameters are not handled. Changing the library does not change patches already saved in projects.
-- **Track roles:** on SEQ **8/8 TRACK ROLE**, K1 selects NORMAL, PLAY or OFF; K2 selects input MIDI channel 1–16. PLAY retains the track's timbre and held notes across project changes. MUTE/SOLO use the existing controls, with independent NORMAL and PLAY solo groups. PLAY timbre edits are not saved with projects: export a timbre file, or save DX7 voices to the independent library.
-- **Step recording:** with the track set to NORMAL, press REC while stopped and play notes. Releasing all played keys advances to the next step, including DRUM 808 and SAMPLER. Overlapping notes share a step; during playback, REC records in time. PLAY tracks are for live performance and do not record notes.
-- **Tempo and delay:** internal tempo is 30–300 BPM. Tap Tempo is available on the workbench, with SEQ on the FX DELAY page, or with HOME held while tapping SEQ elsewhere. Delay supports tempo synchronization and fixed times of about 30–2040 ms.
+> **Back up first.** The beats fill the FM-1's whole user storage. Loading them erases projects, samples and voices saved by the stock or any other firmware.
 
-## MIDI
+1. Install the `.fwsc` from [Releases](https://github.com/chimptechno/heavyrolla/releases) with [The Firmware Hub](https://thefirmwarehub.com/) or M-VAVE's updater.
+2. Open the [HEAVY ROLLA page](https://chimptechno.github.io/heavyrolla/) in Chrome or Edge with the FM-1 on USB, and press **Load the beats**. It takes about a minute, and you only do it once.
+3. Press **PLAY**.
 
-FM1 accepts DIN, USB and BLE MIDI input, with USB/BLE output. Default input channels 1–7 address tracks 1–7; channel 10 addresses track 8. Change each input channel on TRACK ROLE.
+To leave, install any other firmware the same way, or go back to the original V15 from [M-VAVE's workbench](https://open.m-vave.com/fm1-workbench). Restore your backup afterwards: HEAVY ROLLA's beats stay in the storage until something else writes over them.
 
-- **5/8 SYNC / LOOP:** select internal or external clock, tempo, loop length and clock input.
-- **6/8 MIDI TRACK:** select SEQ/ARP LOCAL, BOTH or MIDI output, output channel, output ports and physical KEY OUT.
-- **7/8 MIDI ROUTING:** configure LOCAL, CLK OUT and MIDI Thru. For DAW monitoring with Local Off, enable KEY OUT and select the output ports.
+## Controls
 
-MIDI preferences are saved independently of projects. The browser simulator previews these settings without sending performance MIDI to external ports; configure the instrument on its panel. MIDI Clock, Start, Continue, Stop and Song Position Pointer input are supported. Clock loss stops synchronized playback.
+| Control | What it does |
+| --- | --- |
+| **OCT− / OCT+** | Steer (you can turn on the spot) |
+| **GLO** | Drive. Let go and you stop, and stay on that beat |
+| **REC** | Reverse |
+| **PLAY** | Start. Again: stop, back at the logo |
+| **White keys** | 16 FX, while held: braker, stutter 16, stutter triplet, stutter 32, pitch down, pitch up, gate, filter down, filter up, mangle, flange, deep flange, half speed, quarter speed, echo, reverse |
+| **FX** | A random one of those, while held |
+| **Black keys** | Jump to one of 11 spots, on the next bar |
+| **SAVE**, then a black key | Save where you are to that key. SAVE again cancels |
+| **SAVE** held while switching on | Put the original 11 spots back |
+| **KNOB1** | Low pass ← off → high pass |
+| **KNOB2** | Mangle ← off → roll |
+| **KNOB3** | Stretch ← off → flanger |
+| **KNOB4** | Slow siren ← off → fast siren |
+| **EDIT** | All four knobs off |
+| **PRESETS** | Tempo |
+| **ALGORITHM** | Blend: how far neighbouring beats mix in |
+| **SELECT** | Screen colour |
+| **HOME** | Warp to a random beat |
+| **MASTER** | Volume |
 
-## Updates and compatibility
+## The beats
 
-V13 can update to V14. The workbench supports returning to original V15 and migrating from compatible third-party firmware. The standard FM1 update protocol remains available. Compatibility has been checked with selected firmware versions; it is not a guarantee for every third-party release.
-
-Firmware switching does not make project and sample formats interchangeable. Keep exported backups for rollback. Older firmware may not support V14 track preferences, the independent voice library or synchronized/extended delay settings.
-
-To back up the independent voice library, read and export groups A–D separately. Project files do not contain sample audio. Restore custom samples from their sample bank backup; writing the built-in sample bank replaces the current samples.
-
-The eight sample slots share about 19.55 seconds of new sample storage. Existing larger banks remain readable; they may need to be backed up and reduced before writing the independent DX7 library.
+The 180 one-bar breaks are AI generated, then squeezed to 1 bit per sample at 11 kHz so they all fit in half a megabyte. That is where the crunch comes from. They are in [`docs/heavyrolla.pack`](docs/heavyrolla.pack).
 
 ## Build
 
-Requires Windows x64, PowerShell, `curl.exe` and `tar.exe`. Firmware builds require **JieLi Windows toolchain 2.5.3**, which includes PI32v2 clang 4.0.1. [Download the 2.5.3 installer from JieLi](https://jl-update.oss-cn-shenzhen.aliyuncs.com/2.5.3.exe) and follow the [installation guide](https://doc.zh-jieli.com/Tools/zh-cn/dev_tools/dev_env/jl_toolchain.html). Set `FM1_PI32_TOOLCHAIN` to its `pi32` folder containing `bin/clang.exe` (normally `C:\JL\pi32`). FM1 continues to use the `r3` CPU target.
-
-The build checks all 22 toolchain files against `sdk/manifest.json`. Older V14 kits were pinned to 2.5.2 and reject 2.5.3; update the complete source + SDK kit together, keeping the manifest checks enabled. For this revision, the expected SHA-256 of `pi32/bin/clang.exe` is `d4bc97cf421c1ccc373dd8924ce88720ff7457b3f1478d15df4aeda6ae923bce`.
-
-For a local web preview:
+HEAVY ROLLA is built on [M-VAVE's FM1 Open SDK](https://github.com/m-vave/fm1_open) (V14). GitHub Actions builds every push, and attaches the firmware to a release for every `v*` tag: see [`.github/workflows/firmware.yml`](.github/workflows/firmware.yml). To build on Windows with the JieLi 2.5.3 toolchain:
 
 ~~~powershell
-.\tools\Build-Web.ps1 -LocalPreview
+./sdk/Build.ps1 -FirmwareOnly -Toolchain C:\JL\pi32
 ~~~
 
-For distribution builds, first set `FM1_SOURCE_URL` to the HTTPS URL of the matching source archive, including your changes, licenses and build/install scripts. Then run:
+The HEAVY ROLLA code is `app/bb_*.c`: `bb_ui` (controls), `bb_view` (3D and words), `bb_engine` (playback and chopping), `bb_fx`, `bb_pack` and `bb_upload` (the beats). The tests in `hosttest/` run on a normal computer; each file starts with how to run it. `bb_ui_host` plays the whole app from a script and writes what the screen shows.
 
-~~~powershell
-.\build.bat --web
-$env:FM1_PI32_TOOLCHAIN = 'C:\JL\pi32'
-.\build.bat --package
-~~~
+## Thanks
 
-For a local firmware build without a distribution source URL, run `./sdk/Build.ps1 -FirmwareOnly -Toolchain 'C:\JL\pi32'`. A moving GitHub `tree/main` page is not a matching source archive for distribution.
+The 1-bit audio codec follows the structure of the [SEA codec](https://github.com/Daninet/sea-codec) (MIT) and ferluht's [fm1-lofi-sampler](https://github.com/ferluht/fm1-lofi-sampler) (GPL-3.0). The Firmware Hub and its makers showed how far the FM-1 can go.
 
-The web version builds from the included C sources. Its first build downloads WASI SDK 27; set `FM1_WASI_SDK` to reuse an installation. Outputs are `build/preview/index.html`, `build/dx7/generated/FM1_OFFICIAL_OPEN.fwsc` and `build/official-web/FM1-Official-Open-Source.html`.
+## Licence
 
-The [per-track tuning API](app/instrument.h) supports custom tuning; a dedicated tuning editor is not included.
-
-## License
-
-APP: [GPLv3 with the FM1 SDK linking exception](LICENSE.md). The device engine is supplied as a binary SDK with separate terms. Retain the applicable [SDK terms, third-party licenses and contributor notices](THIRD_PARTY.md) when distributing builds.
+The app is GPL-3.0 with M-VAVE's [FM1 SDK linking exception](LICENSE.md). The SDK engine library is M-VAVE's, under its own terms: see [THIRD_PARTY.md](THIRD_PARTY.md). An independent project, not affiliated with M-VAVE.

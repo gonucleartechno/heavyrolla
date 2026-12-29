@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HEAVY ROLLA for the M-VAVE FM-1</title>
+<meta name="description" content="Drive a wireframe tank over a landscape of 180 breakbeats on the M-VAVE FM-1.">
+<link rel="icon" href="card.png">
+<style>
+  :root { color-scheme: dark; --bg: #020a04; --ink: #d3f5d9; --dim: #7fae88; --line: #1e4a28; --hot: #63f27a; --warn: #ffb43a; --bad: #ff7a6b; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
+  a { color: var(--hot); }
+  h1 { font-size: clamp(38px, 12vw, 88px); line-height: 1; letter-spacing: .04em; margin: 12px 0; color: var(--hot); font-weight: 700; }
+  h2 { font-size: 22px; margin: 48px 0 12px; color: var(--hot); }
+  p { margin: 0 0 14px; }
+  video { display: block; width: 100%; max-width: 480px; aspect-ratio: 1; margin: 24px 0; border: 1px solid var(--line); border-radius: 14px; background: #000; image-rendering: pixelated; }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+  .warn { border-left: 3px solid var(--warn); padding-left: 12px; }
+  button { font: inherit; font-weight: 700; font-size: 18px; width: 100%; min-height: 52px; border: 0; border-radius: 10px; background: var(--hot); color: #021; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  button:focus-visible, select:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+  progress { width: 100%; height: 12px; margin-top: 16px; accent-color: var(--hot); }
+  #status { min-height: 26px; margin: 10px 0 0; }
+  #status.ok { color: var(--hot); } #status.err { color: var(--bad); }
+  details { margin-top: 12px; color: var(--dim); }
+  label { display: block; margin-top: 10px; }
+  select { font: inherit; width: 100%; padding: 8px; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); }
+  th { white-space: nowrap; color: var(--hot); font-weight: 700; }
+  ol { padding-left: 22px; } li { margin-bottom: 8px; }
+  footer { margin-top: 56px; color: var(--dim); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>HEAVY ROLLA</h1>
+  <p>Drive a tank over a landscape of breakbeats, on the M-VAVE FM-1. Every hill is a different break. Park on one to loop it, drive between them to chop them together, and hit the keys for FX.</p>
+  <video src="heavyrolla.mp4" poster="card.png" controls playsinline preload="none"></video>
+
+  <h2 id="beats">Load the beats</h2>
+  <p>Do this once, after installing the <a href="https://github.com/chimptechno/heavyrolla/releases">HEAVY ROLLA firmware</a>.</p>
+  <p class="warn">The beats fill the FM-1's whole user storage. Loading them erases projects, samples and voices saved by other firmware, so back those up first.</p>
+  <div class="card">
+    <button id="go" type="button">Load the beats</button>
+    <progress id="bar" max="1" value="0" aria-label="Loading progress"></progress>
+    <p id="status" role="status">Connect the FM-1 by USB, then press the button. Use Chrome or Edge, and allow MIDI access when asked.</p>
+    <details id="ports"><summary>Choose the MIDI port yourself</summary>
+      <label for="out">Send to</label><select id="out"></select>
+      <label for="in">Replies from</label><select id="in"></select>
+    </details>
+  </div>
+
+  <h2 id="controls">Controls</h2>
+  <table>
+    <tr><th>OCT− OCT+</th><td>Steer. You can turn on the spot.</td></tr>
+    <tr><th>GLO</th><td>Drive. Let go and you stop, and stay on that beat.</td></tr>
+    <tr><th>REC</th><td>Reverse</td></tr>
+    <tr><th>PLAY</th><td>Start. Press again to stop, back at the logo.</td></tr>
+    <tr><th>White keys</th><td>FX while held, left to right: braker, stutter 16, stutter triplet, stutter 32, pitch down, pitch up, gate, filter down, filter up, mangle, flange, deep flange, half speed, quarter speed, echo, reverse</td></tr>
+    <tr><th>FX</th><td>A random one of those, while held</td></tr>
+    <tr><th>Black keys</th><td>Jump to one of 11 spots, on the next bar</td></tr>
+    <tr><th>SAVE</th><td>Then press a black key, to save where you are to it. SAVE again cancels. Hold SAVE while switching on to put the original 11 spots back.</td></tr>
+    <tr><th>KNOB1</th><td>Low pass ← off → high pass</td></tr>
+    <tr><th>KNOB2</th><td>Mangle ← off → roll</td></tr>
+    <tr><th>KNOB3</th><td>Stretch ← off → flanger</td></tr>
+    <tr><th>KNOB4</th><td>Slow siren ← off → fast siren</td></tr>
+    <tr><th>EDIT</th><td>All four knobs off</td></tr>
+    <tr><th>PRESETS</th><td>Tempo</td></tr>
+    <tr><th>ALGORITHM</th><td>Blend: how far neighbouring beats mix in</td></tr>
+    <tr><th>SELECT</th><td>Screen colour</td></tr>
+    <tr><th>HOME</th><td>Warp to a random beat</td></tr>
+  </table>
+
+  <h2>Leaving</h2>
+  <p>Install any other firmware from <a href="https://thefirmwarehub.com/">The Firmware Hub</a>, or go back to the original from <a href="https://open.m-vave.com/fm1-workbench">M-VAVE's workbench</a>. Then restore your backup.</p>
+
+  <footer>Open source under GPL-3.0 with the FM1 SDK linking exception: <a href="https://github.com/chimptechno/heavyrolla">source on GitHub</a>. The breaks are AI generated. An independent project, not affiliated with M-VAVE.</footer>
+</main>
+<script src="upload.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const status = (text, kind = "") => { $("status").textContent = text; $("status").className = kind; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const isFM1 = p => /fm-?1|m-?vave/i.test(p.name);
+let midi, replies = [];
+
+function fillPorts() {
+  for (const [id, map] of [["out", midi.outputs], ["in", midi.inputs]]) {
+    const sel = $(id), old = sel.value, ports = [...map.values()];
+    sel.replaceChildren(...ports.map(p => new Option(p.name, p.id)));
+    const pick = ports.find(p => p.id === old) || ports.find(isFM1) || ports[0];
+    if (pick) sel.value = pick.id;
+  }
+}
+// The device's reply to cmd (with this value, if given), or null after ms.
+async function reply(cmd, value, ms) {
+  for (const until = performance.now() + ms; performance.now() < until; await sleep(5)) {
+    const i = replies.findIndex(r => r.cmd === cmd && (value === undefined || r.value === value || !r.ok));
+    if (i >= 0) return replies.splice(i, 1)[0];
+  }
+  return null;
+}
+async function load() {
+  if (!navigator.requestMIDIAccess) throw new Error("This browser can't talk to the FM-1. Open this page in Chrome or Edge.");
+  if (!midi) {
+    try { midi = await navigator.requestMIDIAccess({ sysex: true }); }
+    catch { throw new Error("The browser blocked MIDI access. Allow it for this page, then try again."); }
+    midi.onstatechange = fillPorts;
+  }
+  fillPorts();
+  const out = midi.outputs.get($("out").value), input = midi.inputs.get($("in").value);
+  if (!out || !input) throw new Error("No FM-1 found. Connect it by USB, switch it on, then try again.");
+  if (!isFM1(out)) $("ports").open = true;
+  status("Fetching the beats…");
+  const res = await fetch("heavyrolla.pack");
+  if (!res.ok) throw new Error("The beats could not be downloaded. Check your connection and try again.");
+  const { begin, sectors, end } = BBUpload.frames(new Uint8Array(await res.arrayBuffer()));
+  replies = [];
+  input.onmidimessage = e => { const r = BBUpload.parseReply(e.data); if (r) replies.push(r); };
+  status("Looking for HEAVY ROLLA on the FM-1…");
+  out.send(begin);
+  const hello = await reply(BBUpload.BEGIN, undefined, 5000);
+  if (!hello) throw new Error("No answer. Install the HEAVY ROLLA firmware first, and check the MIDI port below.");
+  if (!hello.ok) throw new Error("The FM-1 couldn't make room for the beats. Switch it off and on, then try again.");
+  for (let s = 0; s < sectors.length; s++) {
+    let ack = null;
+    for (let tries = 0; tries < 5 && !ack; tries++) {
+      for (const f of sectors[s]) out.send(f);
+      ack = await reply(BBUpload.DATA, s, 3000);
+      if (ack && !ack.ok) throw new Error("The FM-1 couldn't save the beats. Switch it off and on, then try again.");
+    }
+    if (!ack) throw new Error("The FM-1 stopped answering. Check the cable, then try again.");
+    $("bar").value = (s + 1) / sectors.length;
+    status(`Loading… ${Math.round((s + 1) / sectors.length * 100)}%. Keep the FM-1 connected.`);
+  }
+  out.send(end);
+  const done = await reply(BBUpload.END, undefined, 8000);
+  if (!done || !done.ok) throw new Error("The beats arrived damaged. Try again.");
+  status("Done: 180 beats loaded. Press PLAY on the FM-1.", "ok");
+}
+$("go").onclick = async () => {
+  $("go").disabled = true; $("bar").value = 0;
+  try { await load(); } catch (e) { status(e.message, "err"); if (midi) $("ports").open = true; }
+  $("go").disabled = false;
+};
+</script>
+</body>
+</html>

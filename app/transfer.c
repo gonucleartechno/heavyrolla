@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only WITH GPL-3.0-linking-exception */
+#include "bb.h"
 #include "instrument.h"
 #include "tuning_hook.h"
 #include "fm_patch.h"
@@ -37,6 +38,9 @@ static void barrier(void)
 }
 void fm1_app_sysex(const uint8_t *m, size_t n)
 {
+    if (bb_sysex(m, n)) return;
+    return;   /* HEAVY ROLLA: the stock project transfer is off; the user flash holds the pack */
+
     if (!m || n < 6 || n > sizeof incoming.bytes || m[0] != 0xf0 || m[n - 1] != 0xf7 ||
         incoming.length)
         return;

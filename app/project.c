@@ -782,8 +782,8 @@ void groove_project_init(void)
     memset(&settings, 0, sizeof settings);
     groove_midi_defaults(&settings.midi);
     memcpy(project_name, "UNTITLED    ", 12);
-    restore_pending = 2;
-    session_pending = 2; session_dirty = 0;
+    restore_pending = 0;   /* HEAVY ROLLA: the user flash holds the pack; no project restore or save */
+    session_pending = 0; session_dirty = 0;
     role_pending = 2;
     settings_dirty = 0;
     settings_result = 0;

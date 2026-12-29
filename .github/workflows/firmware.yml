@@ -1,0 +1,93 @@
+# Builds the HEAVY ROLLA FM-1 firmware with M-VAVE's Windows-only SDK (JieLi
+# toolchain 2.5.3). A v* tag also publishes a release with the firmware.
+name: FM-1 firmware
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore the JieLi toolchain
+        id: toolchain
+        uses: actions/cache@v4
+        with:
+          path: C:\JL\pi32
+          key: jieli-toolchain-2.5.3
+
+      # The SDK checks the toolchain by file hashes (sdk/manifest.json), so all
+      # it needs is the installer's pi32 folder. The installer is Inno Setup:
+      # unpack it with innoextract without running it. A logged silent install
+      # is the fallback, killed (with its children) after 3 minutes.
+      - name: Install the JieLi toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $want = (Get-Content sdk/manifest.json -Raw | ConvertFrom-Json).external_toolchain.files.'bin/clang.exe'
+          $exe = Join-Path $env:RUNNER_TEMP 'jieli-2.5.3.exe'
+          Invoke-WebRequest https://jl-update.oss-cn-shenzhen.aliyuncs.com/2.5.3.exe -OutFile $exe
+          Write-Host "Installer: $((Get-Item $exe).Length) bytes, sha256 $((Get-FileHash $exe).Hash)"
+          function Find-Pi32($dir) {
+            Get-ChildItem $dir -Recurse -Filter clang.exe -ErrorAction SilentlyContinue |
+              Where-Object { (Get-FileHash $_.FullName).Hash.ToLowerInvariant() -eq $want } |
+              ForEach-Object { $_.Directory.Parent.FullName } | Select-Object -First 1
+          }
+          $unpacked = Join-Path $env:RUNNER_TEMP 'jieli'
+          choco install innoextract -y --no-progress | Select-Object -Last 2
+          & innoextract --info $exe | Select-Object -First 5
+          & innoextract -e -s -d $unpacked $exe
+          Get-ChildItem $unpacked -Recurse -Filter clang.exe -ErrorAction SilentlyContinue |
+            ForEach-Object { "clang.exe: $($_.FullName) $((Get-FileHash $_.FullName).Hash)" }
+          $pi32 = if (Test-Path $unpacked) { Find-Pi32 $unpacked }
+          if (!$pi32) {
+            $log = Join-Path $env:RUNNER_TEMP 'jieli-setup.log'
+            Write-Host 'innoextract found no pi32; running the installer silently (3 min limit)'
+            $p = Start-Process $exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /DIR=C:\JL /LOG=`"$log`"" -PassThru
+            if (!$p.WaitForExit(180000)) { & taskkill /F /T /PID $p.Id | Out-Null; Write-Host 'Installer timed out' }
+            if (Test-Path $log) { Get-Content $log | Select-Object -Last 25 }
+            if (Test-Path C:\JL) { $pi32 = Find-Pi32 C:\JL }
+          }
+          if (!$pi32) { throw 'No pi32 toolchain with the expected clang.exe' }
+          Write-Host "Toolchain found at $pi32"
+          if ($pi32 -ne 'C:\JL\pi32') {
+            New-Item -ItemType Directory -Force C:\JL | Out-Null
+            Copy-Item $pi32 C:\JL\pi32 -Recurse -Force
+          }
+
+      # Firmware only: the browser workbench needs the stock UI (screen.c),
+      # which HEAVY ROLLA replaces. Flash the .fwsc with M-VAVE's updater.
+      - name: Build firmware
+        shell: pwsh
+        run: ./sdk/Build.ps1 -FirmwareOnly -Toolchain C:\JL\pi32
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fm1-firmware
+          path: |
+            build/dx7/generated/FM1_OFFICIAL_OPEN.fwsc
+            build/dx7/package-report.json
+            build/dx7/firmware-report.json
+            build/dx7/sdk.map
+
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = $env:GITHUB_REF_NAME.Substring(1)
+          Copy-Item build/dx7/generated/FM1_OFFICIAL_OPEN.fwsc "HEAVY-ROLLA-$version.fwsc"
+          gh release create $env:GITHUB_REF_NAME "HEAVY-ROLLA-$version.fwsc" LICENSE.md THIRD_PARTY.md --title "HEAVY ROLLA $version" --notes-file docs/release-notes.md
+          if ($LASTEXITCODE) { throw 'gh release create failed' }
