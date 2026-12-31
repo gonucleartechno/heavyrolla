@@ -66,7 +66,7 @@ struct slot {
     int64_t z1, z2;                              /* biquad state */
     uint32_t lfo_n;                              /* samples since a filter roll started */
     int16_t *cap;                                /* SLOT_CAP */
-    uint32_t cap_len, cap_pos;                   /* capture length (11 kHz samples), read position Q8 */
+    uint32_t cap_len, cap_pos, cap_have;         /* capture length (11 kHz samples), read position (Q8, ROLL Q20), filled so far */
     int cap_on, pitch_dir, pitch_semi;
     uint32_t pitch_slot, pitch_n;                /* slot length and position (output samples) */
     unsigned grain_phase;
@@ -246,7 +246,7 @@ static FM1_AUDIO_CODE int32_t knob(struct slot *s, int32_t x, unsigned amount, c
     if (eff != ROLL && eff != PITCH_UP && eff != PITCH_DOWN) s->cap_on = 0;
     if (eff != KSTRETCH || !amount) s->grain_phase = 0;
     if (eff == SIREN) return x + siren(amount, bpm);   /* runs at 0 so its delay tail drains */
-    if (!amount || eff < 0) return x;
+    if (!amount || eff < 0) { s->cap_on = 0; return x; }   /* let go: next time it grabs afresh */
     switch (eff) {
     case GATE: {                                     /* full strength: 8ths up to 50, 16ths above */
         int32_t wet = 32768;
@@ -285,13 +285,21 @@ static FM1_AUDIO_CODE int32_t knob(struct slot *s, int32_t x, unsigned amount, c
         ++s->lfo_n;
         return soft(biquad(s, filter_lp_q14 + 5 * i, x) * 7 / 10) * 10 / 7;
     }
-    case ROLL: {                                                       /* loop the last 16th */
-        if (!s->cap_on) { s->cap_len = capture(c, 16, s->cap, SLOT_CAP); s->cap_pos = 0; s->cap_on = 1; s->pitch_dir = 0; }
-        uint32_t loop = amount <= 50 ? s->cap_len : s->cap_len / 2;
-        int32_t vol = amount <= 50 ? 32768 - (int32_t)amount * 524 : 32768 - (int32_t)(amount - 50) * 524;
-        if ((s->cap_pos >> 8) >= loop) s->cap_pos = 0;
-        int32_t v = cap_at(s->cap, loop, s->cap_pos);
-        s->cap_pos += 64;                                              /* 11 kHz at 44.1 kHz */
+    case ROLL: {                                     /* loop this beat's snare, at its own tempo */
+        if (!s->cap_on) {
+            s->cap_len = bb_engine_snare_start();
+            if (s->cap_len > SLOT_CAP) s->cap_len = SLOT_CAP;
+            s->cap_have = 0; s->cap_pos = 0; s->cap_on = 1; s->pitch_dir = 0;
+        }
+        if (s->cap_len < 4) return x;
+        /* 16ths, then 32nds a few clicks on; the rest of the knob fades those down to 20%. */
+        uint32_t loop = amount <= BB_ROLL_FAST ? s->cap_len : s->cap_len / 2;
+        int32_t vol = amount <= BB_ROLL_FAST ? 32768 : 32768 - (int32_t)(amount - BB_ROLL_FAST) * (26214 / (100 - BB_ROLL_FAST));
+        while (s->cap_pos >= loop << 20) s->cap_pos -= loop << 20;     /* Q20 here: a loop is a 16th, exactly */
+        while (s->cap_have < s->cap_len && s->cap_have < (s->cap_pos >> 20) + 2U)
+            s->cap_have = bb_engine_snare_more(s->cap, s->cap_have, s->cap_len);
+        int32_t v = cap_at(s->cap, loop, s->cap_pos >> 12);
+        s->cap_pos += bb_engine_native_step();
         return (int32_t)(((int64_t)v * vol) >> 15);
     }
     case PITCH_UP: case PITCH_DOWN: {                                  /* the last 8th/16th, a semitone higher each time */

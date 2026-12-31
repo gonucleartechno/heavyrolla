@@ -226,6 +226,41 @@ static FM1_AUDIO_CODE int pick(void)
     return id >= e.pack->count ? 0 : id;
 }
 
+/* ── The snare, for ROLL ─────────────────────────────────────────────────
+ * Decoded from the pack rather than copied from what has played: it is there
+ * at once, and belongs to the beat under the tank even right after a jump. */
+static struct { int region; int32_t sb, skip; unsigned group; int32_t h[4], w[4]; } sn;
+FM1_AUDIO_CODE uint32_t bb_engine_snare_start(void)
+{
+    if (!e.pack) return 0;
+    int over = e.over;
+    unsigned b = e.wact, id = over >= 0 ? e.spot[over].id[0] : e.wid[b][0];      /* the strongest here */
+    uint32_t from = e.pack->frames / 4U;
+    sn.region = id < e.pack->count ? (int)id : 0;
+    sn.sb = (int32_t)(from / BB_SB_FRAMES);
+    sn.skip = (int32_t)(from % BB_SB_FRAMES);
+    sn.group = 0;
+    return e.pack->frames / BB_STEPS;
+}
+FM1_AUDIO_CODE uint32_t bb_engine_snare_more(int16_t *dst, uint32_t have, uint32_t max)
+{
+    int16_t out[GROUP];
+    uint32_t before = have;
+    while (have == before && have < max) {       /* a superblock decodes from its start: the first time skips to beat 2 */
+        decode_group(superblock(sn.region, sn.sb), sn.group, sn.h, sn.w, out);
+        if (++sn.group == GROUPS) { sn.group = 0; ++sn.sb; }
+        for (unsigned i = 0; i < GROUP; ++i) {
+            if (sn.skip) { --sn.skip; continue; }
+            if (have < max) dst[have++] = out[i];
+        }
+#ifdef FM1_HOST_TEST
+        e.decoded_this_block += GROUP;
+#endif
+    }
+    return have;
+}
+FM1_AUDIO_CODE uint32_t bb_engine_native_step(void) { return (uint32_t)(((uint64_t)e.inc * e.pack->frames) >> 12); }
+
 static FM1_AUDIO_CODE void enter_step(int s)
 {
     /* Normally the next 16th was picked and decoded during this one; after

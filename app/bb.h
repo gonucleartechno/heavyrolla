@@ -56,6 +56,12 @@ unsigned bb_sync_bpm(void);                         /* the clock's tempo, rounde
 int bb_engine_playing(void);
 int bb_engine_playing_region(void);                 /* beat of the current 16th, -1 if stopped */
 unsigned bb_engine_step(void);
+/* For the ROLL FX (audio interrupt only): the snare, the 16th on beat 2, of the
+ * beat playing here. start: its length in native samples, 0 if there is none.
+ * more: decodes the next few into dst, which holds have of them; returns the new have. */
+FM1_AUDIO_CODE uint32_t bb_engine_snare_start(void);
+FM1_AUDIO_CODE uint32_t bb_engine_snare_more(int16_t *dst, uint32_t have, uint32_t max);
+FM1_AUDIO_CODE uint32_t bb_engine_native_step(void);   /* native samples per output sample, Q20 */
 FM1_AUDIO_CODE void bb_render(int32_t *output, unsigned frames);
 
 /* bb_upload.c. sysex: routing task (queues only); poll: control task. */

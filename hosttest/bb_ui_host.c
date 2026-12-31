@@ -137,6 +137,19 @@ int main(int argc, char **argv)
     for (int i = 0; i < 6; ++i) { turn(KNOB1, -1); run(150); }
     CHECK(ui.fx_amount[0] < 0);
     panel.buttons = BUTTON(EDIT); run(100); panel.buttons = 0;
+    /* ROLL comes in on the second slow click and doubles within ten; back through centre it stops there. */
+    int clicks = 0, on = 0, fast = 0;
+    run(400);
+    while (clicks < 80 && ui.fx_amount[1] < 100) { panel.encoders[KNOB2] = 1; run(150); ++clicks; if (!on && ui.fx_amount[1] > 0) on = clicks; if (!fast && ui.fx_amount[1] > BB_ROLL_FAST) fast = clicks; }
+    printf("ROLL, turned slowly: on at click %d, 32nds at %d, all the way at %d\n", on, fast, clicks);
+    CHECK(on == 2 && fast == 10 && ui.fx_amount[1] == 100);
+    while (ui.fx_amount[1] > 0) { panel.encoders[KNOB2] = -1; run(50); }
+    CHECK(ui.fx_amount[1] == 0 && ui.fx_turn[1] == 0);
+    panel.encoders[KNOB2] = -4; run(50); CHECK(ui.fx_amount[1] == 0);     /* overshooting: still off, not MANGLE */
+    run(500);
+    clicks = 0; while (clicks < 20 && !ui.fx_amount[1]) { panel.encoders[KNOB2] = -1; run(150); ++clicks; }
+    CHECK(clicks == 6 && ui.fx_amount[1] < 0);
+    panel.buttons = BUTTON(EDIT); run(100); panel.buttons = 0;
     run(1500);
     turn(KNOB_PRESETS, -10); CHECK(ui.bpm < 160); run(1000);
     panel.keys = 1U << black_keys[3]; run(100); panel.keys = 0; run(2500);

@@ -36,7 +36,7 @@ static const float TURN = 105.0f;                      /* degrees per second */
 #define BACKWARD BUTTON(REC)
 enum { RESET_MS = 700 };                         /* SAVE down this soon after start-up: held since power-on */
 enum { SELECT_MS = 10000 };                      /* how long SAVE waits for a slot */
-enum { KNOB_DEAD = 10, KNOB_REST_MS = 350 };     /* the knobs' stop at centre: width each side, and pause */
+enum { KNOB_DEAD = 10, ROLL_DEAD = 2, KNOB_REST_MS = 350 };     /* the knobs' stop at centre: width each side (ROLL is there at once), and pause */
 
 /* Keys of the F3..G5 strip (bits 0..26): 16 white (presets), 11 black (spots); also MIDI notes. */
 #define white_keys bb_white_keys
@@ -300,16 +300,17 @@ static int accel(unsigned knob, int detents, uint32_t now)
     return detents * mul;
 }
 
+static int dead(unsigned k, int right) { return bb_knob_pairs[k][right] == BB_KNOB_ROLL ? ROLL_DEAD : KNOB_DEAD; }
 /* One FX knob. Coming back to centre it rests there, off, and it takes a
  * little more turning to start the effect on the other side. */
 static void fx_knob(unsigned k, int detents, uint32_t now)
 {
     if (!detents) return;
-    int by = 2 * accel(KNOB1 + k, detents, now), was = ui.fx_turn[k], to = was + by;
+    int by = 2 * accel(KNOB1 + k, detents, now), was = ui.fx_turn[k], to = was + by, left = dead(k, 0), right = dead(k, 1);
     if (now - ui.centred_ms[k] < KNOB_REST_MS) return;
-    if ((was > KNOB_DEAD && to <= KNOB_DEAD) || (was < -KNOB_DEAD && to >= -KNOB_DEAD)) { to = 0; ui.centred_ms[k] = now; }
-    ui.fx_turn[k] = to = to < -100 - KNOB_DEAD ? -100 - KNOB_DEAD : to > 100 + KNOB_DEAD ? 100 + KNOB_DEAD : to;
-    int a = ui.fx_amount[k] = to > KNOB_DEAD ? to - KNOB_DEAD : to < -KNOB_DEAD ? to + KNOB_DEAD : 0;
+    if ((was > right && to <= right) || (was < -left && to >= -left)) { to = 0; ui.centred_ms[k] = now; }
+    ui.fx_turn[k] = to = to < -100 - left ? -100 - left : to > 100 + right ? 100 + right : to;
+    int a = ui.fx_amount[k] = to > right ? to - right : to < -left ? to + left : 0;
     sign(a ? knob_signs[bb_knob_pairs[k][a > 0]] : BB_SIGN_OFF, a < 0 ? -a : a, now, 900U);
 }
 
@@ -373,7 +374,7 @@ static void follow_notes(uint32_t now)
         int a = v < 62 ? (v - 62) * 100 / 62 : v > 66 ? (v - 66) * 100 / 61 : 0;
         if (a == ui.fx_amount[k]) continue;
         ui.fx_amount[k] = a;
-        ui.fx_turn[k] = a > 0 ? a + KNOB_DEAD : a < 0 ? a - KNOB_DEAD : 0;
+        ui.fx_turn[k] = a > 0 ? a + dead(k, 1) : a < 0 ? a - dead(k, 0) : 0;
         if (ui.started) sign(a ? knob_signs[bb_knob_pairs[k][a > 0]] : BB_SIGN_OFF, a < 0 ? -a : a, now, 600U);
     }
     int blend = bb_midi_cc(BB_KNOBS);

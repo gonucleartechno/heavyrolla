@@ -7,6 +7,7 @@
 #define BB_FX_H
 #include "bb.h"
 
+enum { BB_ROLL_FAST = 16 };                      /* ROLL: 16ths up to this amount, 32nds above it */
 enum { BB_PRESETS = 16, BB_KNOBS = 4, BB_KNOB_FX = 8, BB_KNOB_MANGLE = 4, BB_KNOB_ROLL = 5, BB_KNOB_SIREN_SLOW = 6, BB_KNOB_SIREN_FAST = 7 };
 extern const char *const bb_preset_names[BB_PRESETS];
 extern const char *const bb_knob_fx_names[BB_KNOB_FX];
