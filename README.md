@@ -74,6 +74,8 @@ The HEAVY ROLLA code is `app/bb_*.c`: `bb_ui` (controls), `bb_view` (3D and word
 
 The 1-bit audio codec follows the structure of the [SEA codec](https://github.com/Daninet/sea-codec) (MIT) and ferluht's [fm1-lofi-sampler](https://github.com/ferluht/fm1-lofi-sampler) (GPL-3.0). The Firmware Hub and its makers showed how far the FM-1 can go.
 
+MANGLE was inspired by the break generator in [CHOPPAH](https://github.com/profikid/fm1-break-choppah) by profikid. The code is our own, but the push to go wilder came from there. If you like chopping breaks, try it.
+
 ## Licence
 
 The app is GPL-3.0 with M-VAVE's [FM1 SDK linking exception](LICENSE.md). The SDK engine library is M-VAVE's, under its own terms: see [THIRD_PARTY.md](THIRD_PARTY.md). Made by Go Nuclear. An independent project, not affiliated with M-VAVE.
