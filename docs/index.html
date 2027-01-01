@@ -3,11 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Already dark: dark mode extensions, please leave it as it is. -->
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#020a04">
+<meta name="darkreader-lock">
 <title>HEAVY ROLLA for the M-VAVE FM-1</title>
 <meta name="description" content="Drive your futuristic battle-tank over a landscape of 180 breakbeats on the M-VAVE FM-1.">
 <link rel="icon" href="card.png">
 <style>
   :root { color-scheme: dark; --bg: #020a04; --ink: #d3f5d9; --dim: #7fae88; --line: #1e4a28; --hot: #63f27a; --warn: #ffb43a; --bad: #ff7a6b; }
+  html { background: var(--bg); }
+  @media (prefers-color-scheme: dark) { html { background: var(--bg); color: var(--ink); } }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
   main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }

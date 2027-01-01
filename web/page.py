@@ -32,6 +32,10 @@ html = '''<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Already dark: dark mode extensions, please leave it as it is. -->
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0d100e">
+<meta name="darkreader-lock">
 <title>Play HEAVY ROLLA in your browser</title>
 <meta name="description" content="Drive a battle-tank over 180 breakbeats: the HEAVY ROLLA firmware for the M-VAVE FM-1, running in your browser.">
 <meta property="og:title" content="Play HEAVY ROLLA in your browser">
@@ -40,14 +44,19 @@ html = '''<!doctype html>
 <!-- Written by web/page.py: every control's place is a share of the FM-1's width. -->
 <style>
   :root { color-scheme: dark; --green: #67ff7b; }
+  html { background: #0d100e; }
+  @media (prefers-color-scheme: dark) { html { background: #0d100e; color: #c6cec8; } }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body { margin: 0; min-height: 100dvh; background: #0d100e radial-gradient(ellipse at 50% 0, #26302a, #0d100e 70%) no-repeat; color: #c6cec8; font: 15px/1.55 "Helvetica Neue", Helvetica, Arial, sans-serif; display: flex; flex-direction: column; align-items: center; padding: 0 10px 40px; }
   header { width: 100%; max-width: 1180px; display: flex; justify-content: space-between; align-items: center; padding: 12px 4px; }
   h1 { font-size: 16px; letter-spacing: .05em; margin: 0; color: #fff; } a { color: var(--green); }
   a:focus-visible, button:focus-visible, .knob:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
   .fm1 { container-type: inline-size; width: min(100%, 1180px, calc((100dvh - 110px) * 1.61)); flex: none; }
-  .body { position: relative; height: 62cqw; border-radius: 4.4cqw; background: linear-gradient(#fff1, #0000 30%, #0004), url(camo.png) center / 100% 100%, #2c322a; box-shadow: inset 0 .25cqw .2cqw #5a5d6180, inset 0 -.5cqw .5cqw #0009, 0 1.2cqw 3cqw #000a; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .body { position: relative; height: 62cqw; border-radius: 4.4cqw; background: #2c322a; box-shadow: 0 1.2cqw 3cqw #000a; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .body > * { position: absolute; }
+  /* A picture, not a background: dark mode extensions strip backgrounds. */
+  .camo, .shade { left: 0; top: 0; width: 100%; height: 100%; border-radius: inherit; pointer-events: none; }
+  .shade { background: linear-gradient(#fff1, #0000 30%, #0004); box-shadow: inset 0 .25cqw .2cqw #5a5d6180, inset 0 -.5cqw .5cqw #0009; }
   .name { width: 12cqw; text-align: center; font-size: 1.35cqw; line-height: 1.5; font-weight: 600; letter-spacing: .06em; color: #c3c7ca; }
   .well { border-radius: 1.6cqw; background: #17181a; box-shadow: inset 0 .2cqw .5cqw #000c, 0 .08cqw 0 #46484b; }
   .glass { left: 29.6cqw; top: 4.9cqw; width: 25.4cqw; height: 25.4cqw; border-radius: 1.7cqw; background: #050506; box-shadow: inset 0 0 0 .14cqw #3c3f42, inset 0 0 1cqw #000; }
@@ -79,7 +88,7 @@ html = '''<!doctype html>
 <body>
 <header><h1>HEAVY ROLLA</h1><a href="../">Get it for your FM-1</a></header>
 <main class="fm1" aria-label="The FM-1"><div class="body">
-<div class="glass"></div><canvas id="screen" width="240" height="240" role="img" aria-label="The screen: a tank on a landscape of breakbeats"></canvas>
+<img class="camo" src="camo.png" alt=""><div class="shade"></div><div class="glass"></div><canvas id="screen" width="240" height="240" role="img" aria-label="The screen: a tank on a landscape of breakbeats"></canvas>
 CONTROLS
 <p id="message" role="status">Loading…</p>
 </div></main>
