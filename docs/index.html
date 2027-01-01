@@ -27,6 +27,8 @@
   details { margin-top: 12px; color: var(--dim); }
   label { display: block; margin-top: 10px; }
   select { font: inherit; width: 100%; padding: 8px; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; }
+  .play { display: inline-block; padding: 13px 24px; border-radius: 10px; background: var(--hot); color: #021; font-weight: 700; font-size: 18px; text-decoration: none; }
+  .play:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
   .diagram { display: block; margin: 0 0 20px; } .diagram img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 12px; }
   .diagram:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
   table { width: 100%; border-collapse: collapse; }
@@ -40,6 +42,7 @@
 <main>
   <h1>HEAVY ROLLA</h1>
   <p>Drive your futuristic battle-tank over a landscape of breakbeats, on the M-VAVE FM-1. Every hill is a different break. Park on one to loop it, roll between them to chop them up, and smash the keys for FX.</p>
+  <p><a class="play" href="play/">Play it in your browser</a></p>
   <video src="heavyrolla.mp4" poster="card.png" controls playsinline preload="none"></video>
 
   <h2 id="beats">Load the beats</h2>

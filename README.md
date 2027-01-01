@@ -6,7 +6,7 @@
 
 Every hill is a different break: 180 of them, 40 with names and a spinning diamond on top. Park on a hill to loop its beat. Roll between hills and each 16th is chopped from the beats around you. Then smash the keys for FX.
 
-**[Get the beats and the cheat sheet](https://gonucleartechno.github.io/heavyrolla/)** · [Video](https://gonucleartechno.github.io/heavyrolla/heavyrolla.mp4) · [Releases](https://github.com/gonucleartechno/heavyrolla/releases)
+**[Play it in your browser](https://gonucleartechno.github.io/heavyrolla/play/)** · **[Get the beats and the cheat sheet](https://gonucleartechno.github.io/heavyrolla/)** · [Video](https://gonucleartechno.github.io/heavyrolla/heavyrolla.mp4) · [Releases](https://github.com/gonucleartechno/heavyrolla/releases)
 
 ## Install
 

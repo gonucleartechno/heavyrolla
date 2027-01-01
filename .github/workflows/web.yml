@@ -1,0 +1,21 @@
+# Builds the play-in-browser version of HEAVY ROLLA (web/play.c). The page uses
+# the copy in docs/play/, which should come from here.
+name: Browser version
+
+on:
+  push:
+    paths: ['app/**', 'web/**', 'sdk/include/**', '.github/workflows/web.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: emscripten/emsdk:4.0.10
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: web/build.sh heavyrolla.wasm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: heavyrolla-wasm
+          path: heavyrolla.wasm

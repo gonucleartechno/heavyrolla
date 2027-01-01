@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Play HEAVY ROLLA in your browser</title>
+<meta name="description" content="Drive a battle-tank over 180 breakbeats: the HEAVY ROLLA firmware for the M-VAVE FM-1, running in your browser.">
+<meta property="og:title" content="Play HEAVY ROLLA in your browser">
+<meta property="og:image" content="https://gonucleartechno.github.io/heavyrolla/card.png">
+<link rel="icon" href="../card.png">
+<!-- Written by web/page.py: every control's place is a share of the FM-1's width. -->
+<style>
+  :root { color-scheme: dark; --green: #67ff7b; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; min-height: 100dvh; background: #0d100e radial-gradient(ellipse at 50% 0, #26302a, #0d100e 70%) no-repeat; color: #c6cec8; font: 15px/1.55 "Helvetica Neue", Helvetica, Arial, sans-serif; display: flex; flex-direction: column; align-items: center; padding: 0 10px 40px; }
+  header { width: 100%; max-width: 1180px; display: flex; justify-content: space-between; align-items: center; padding: 12px 4px; }
+  h1 { font-size: 16px; letter-spacing: .05em; margin: 0; color: #fff; } a { color: var(--green); }
+  a:focus-visible, button:focus-visible, .knob:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+  .fm1 { container-type: inline-size; width: min(100%, 1180px, calc((100dvh - 110px) * 1.61)); flex: none; }
+  .body { position: relative; height: 62cqw; border-radius: 4.4cqw; background: linear-gradient(#fff1, #0000 30%, #0004), url(camo.png) center / 100% 100%, #2c322a; box-shadow: inset 0 .25cqw .2cqw #5a5d6180, inset 0 -.5cqw .5cqw #0009, 0 1.2cqw 3cqw #000a; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .body > * { position: absolute; }
+  .name { width: 12cqw; text-align: center; font-size: 1.35cqw; line-height: 1.5; font-weight: 600; letter-spacing: .06em; color: #c3c7ca; }
+  .well { border-radius: 1.6cqw; background: #17181a; box-shadow: inset 0 .2cqw .5cqw #000c, 0 .08cqw 0 #46484b; }
+  .glass { left: 29.6cqw; top: 4.9cqw; width: 25.4cqw; height: 25.4cqw; border-radius: 1.7cqw; background: #050506; box-shadow: inset 0 0 0 .14cqw #3c3f42, inset 0 0 1cqw #000; }
+  canvas { left: 30.7cqw; top: 6cqw; width: 23.2cqw; height: 23.2cqw; image-rendering: pixelated; background: #000; touch-action: manipulation; cursor: pointer; }
+  #message { left: 30.7cqw; width: 23.2cqw; top: 15cqw; margin: 0; text-align: center; font-size: max(1.3cqw, 11px); color: var(--green); background: #000c; }
+  .knob { --turn: 0deg; border-radius: 50%; cursor: grab; touch-action: none; background: radial-gradient(circle at 42% 34%, #3c3e41, #17181a 62%); box-shadow: 0 0 0 .5cqw #1a1b1d, 0 .7cqw 1cqw #000a; }
+  .knob::after { content: ""; position: absolute; left: calc(50% - .17cqw); top: 7%; width: .34cqw; height: 30%; border-radius: 1cqw; background: #f4f6f7; transform-origin: 50% 143%; transform: rotate(var(--turn)); }
+  .knob.down { cursor: grabbing; }
+  button { font: inherit; border: 0; padding: 0; margin: 0; cursor: pointer; touch-action: none; }
+  .b { border-radius: .8cqw; background: linear-gradient(#333538, #292b2d); box-shadow: inset 0 .12cqw 0 #55585c, 0 .35cqw .4cqw #000b; color: #8d9296; font-size: 1.32cqw; line-height: 1.15; font-weight: 700; letter-spacing: .03em; }
+  .b12 { font-size: 1.15cqw; color: #4f9a5c; } .b13 { color: #b0453d; }
+  .b:disabled { color: #606468; cursor: default; }
+  .b.lit { color: #fff; text-shadow: 0 0 .7cqw #9fd0ff; } .b12.lit { color: #6dff86; text-shadow: 0 0 .8cqw #35ff5a; } .b13.lit { color: #ff6b5e; text-shadow: 0 0 .8cqw #ff3b2b; }
+  .b.down { transform: translateY(.22cqw); box-shadow: inset 0 .2cqw .4cqw #000a; }
+  .k { border-radius: 2.3cqw; background: linear-gradient(#3b3d40, #2b2d2f); box-shadow: inset 0 .16cqw 0 #5f6266, inset 0 -.3cqw .3cqw #0006, 0 .45cqw .5cqw #000c; }
+  .k i { position: absolute; left: calc(50% - .24cqw); top: 20%; width: .48cqw; height: 50%; border-radius: 1cqw; background: #76797d; }
+  .k.lit i, .k.down i { background: #fff; box-shadow: 0 0 .5cqw #fff, 0 0 1.6cqw .2cqw #a9d4ff; }
+  .k.down { transform: translateY(.25cqw); box-shadow: inset 0 .2cqw .5cqw #000a; background: linear-gradient(#303234, #2b2d2f); }
+  .k kbd { position: absolute; left: 0; right: 0; bottom: 8%; font: 600 1.05cqw "Helvetica Neue", Helvetica, Arial, sans-serif; color: #999da1; display: none; }
+  @media (hover: hover) and (pointer: fine) { .k kbd { display: block; } }
+  .help { max-width: 760px; margin: 20px 0 0; text-align: center; } .help b { color: #fff; }
+  .sheet { display: block; width: min(100%, 760px); margin-top: 20px; } .sheet img { display: block; width: 100%; height: auto; border-radius: 12px; }
+  .turn, .touch { display: none; }
+  @media (hover: none), (pointer: coarse) { .mouse { display: none; } .touch { display: block; } }
+  @media (max-width: 600px) and (orientation: portrait) { .turn { display: block; color: #fff; } }
+  @media (max-height: 500px) and (orientation: landscape) { header { display: none; } body { padding-top: 4px; } .fm1 { width: min(100%, calc((100dvh - 12px) * 1.61)); } }
+</style>
+</head>
+<body>
+<header><h1>HEAVY ROLLA</h1><a href="../">Get it for your FM-1</a></header>
+<main class="fm1" aria-label="The FM-1"><div class="body">
+<div class="glass"></div><canvas id="screen" width="240" height="240" role="img" aria-label="The screen: a tank on a landscape of breakbeats"></canvas>
+<span class="name" style="left:4.6cqw;top:5.6cqw">MASTER</span><div class="knob" role="slider" tabindex="0" title="volume" aria-label="MASTER: volume" aria-valuemin="0" aria-valuemax="100" data-volume style="left:8.05cqw;top:8.45cqw;width:5.1cqw;height:5.1cqw"></div>
+<span class="name" style="left:15.4cqw;top:5.6cqw">SELECT</span><div class="knob" role="slider" tabindex="0" title="colour" aria-label="SELECT: colour" aria-valuemin="0" aria-valuemax="7" data-turn="0" style="left:18.85cqw;top:8.45cqw;width:5.1cqw;height:5.1cqw"></div>
+<span class="name" style="left:4.6cqw;top:16cqw">PRESETS</span><div class="knob" role="slider" tabindex="0" title="tempo" aria-label="PRESETS: tempo" aria-valuemin="60" aria-valuemax="240" data-turn="6" style="left:8.05cqw;top:18.85cqw;width:5.1cqw;height:5.1cqw"></div>
+<span class="name" style="left:15.4cqw;top:16cqw">ALGORITHM</span><div class="knob" role="slider" tabindex="0" title="blend" aria-label="ALGORITHM: blend" aria-valuemin="0" aria-valuemax="100" data-turn="1" style="left:18.85cqw;top:18.85cqw;width:5.1cqw;height:5.1cqw"></div>
+<span class="name" style="left:55.3cqw;top:5.6cqw">KNOB1</span><div class="knob" role="slider" tabindex="0" title="low pass or high pass" aria-label="KNOB1: low pass or high pass" aria-valuemin="-100" aria-valuemax="100" data-fx="0" style="left:58.75cqw;top:8.45cqw;width:5.1cqw;height:5.1cqw"></div>
+<span class="name" style="left:65.5cqw;top:5.6cqw">KNOB2</span><div class="knob" role="slider" tabindex="0" title="mangle or snare roll" aria-label="KNOB2: mangle or snare roll" aria-valuemin="-100" aria-valuemax="100" data-fx="1" style="left:68.95cqw;top:8.45cqw;width:5.1cqw;height:5.1cqw"></div>
+<span class="name" style="left:75.7cqw;top:5.6cqw">KNOB3</span><div class="knob" role="slider" tabindex="0" title="stretch or flanger" aria-label="KNOB3: stretch or flanger" aria-valuemin="-100" aria-valuemax="100" data-fx="2" style="left:79.15cqw;top:8.45cqw;width:5.1cqw;height:5.1cqw"></div>
+<span class="name" style="left:85.9cqw;top:5.6cqw">KNOB4</span><div class="knob" role="slider" tabindex="0" title="slow siren or fast siren" aria-label="KNOB4: slow siren or fast siren" aria-valuemin="-100" aria-valuemax="100" data-fx="3" style="left:89.35cqw;top:8.45cqw;width:5.1cqw;height:5.1cqw"></div>
+<div class="well" style="left:5.2cqw;top:26.2cqw;width:21.6cqw;height:5.8cqw"></div><div class="well" style="left:57cqw;top:17.2cqw;width:38.6cqw;height:14.2cqw"></div><div class="well" style="left:3.6cqw;top:34.6cqw;width:92.8cqw;height:24.6cqw"></div>
+<button type="button" class="b b0" data-button="0" aria-label="OCT-: steer left (left arrow)" title="OCT-: steer left (left arrow)" style="left:6.3cqw;top:27.3cqw;width:9.2cqw;height:3.6cqw"><span>OCT-</span></button>
+<button type="button" class="b b1" data-button="1" aria-label="OCT+: steer right (right arrow)" title="OCT+: steer right (right arrow)" style="left:16.5cqw;top:27.3cqw;width:9.2cqw;height:3.6cqw"><span>OCT+</span></button>
+<button type="button" class="b b2" data-button="2" aria-label="FX: random FX (R)" title="FX: random FX (R)" style="left:58.25cqw;top:18.5cqw;width:5.4cqw;height:5.2cqw"><span>FX</span></button>
+<button type="button" class="b b3" data-button="3" aria-label="SEL: not used" disabled style="left:64.38cqw;top:18.5cqw;width:5.4cqw;height:5.2cqw"><span>SEL</span></button>
+<button type="button" class="b b4" data-button="4" aria-label="ENV: not used" disabled style="left:70.51cqw;top:18.5cqw;width:5.4cqw;height:5.2cqw"><span>ENV</span></button>
+<button type="button" class="b b5" data-button="5" aria-label="LFO: not used" disabled style="left:76.64cqw;top:18.5cqw;width:5.4cqw;height:5.2cqw"><span>LFO</span></button>
+<button type="button" class="b b6" data-button="6" aria-label="EDIT: FX knobs off (E)" title="EDIT: FX knobs off (E)" style="left:82.77cqw;top:18.5cqw;width:5.4cqw;height:5.2cqw"><span>EDIT</span></button>
+<button type="button" class="b b7" data-button="7" aria-label="GLO: drive (up arrow)" title="GLO: drive (up arrow)" style="left:88.9cqw;top:18.5cqw;width:5.4cqw;height:5.2cqw"><span>GLO</span></button>
+<button type="button" class="b b8" data-button="8" aria-label="HOME: random warp (W)" title="HOME: random warp (W)" style="left:58.25cqw;top:24.7cqw;width:5.4cqw;height:5.2cqw"><span>HOME</span></button>
+<button type="button" class="b b9" data-button="9" aria-label="SAVE: save a break, then press a top key (Q)" title="SAVE: save a break, then press a top key (Q)" style="left:64.38cqw;top:24.7cqw;width:5.4cqw;height:5.2cqw"><span>SAVE</span></button>
+<button type="button" class="b b10" data-button="10" aria-label="ARP: not used" disabled style="left:70.51cqw;top:24.7cqw;width:5.4cqw;height:5.2cqw"><span>ARP</span></button>
+<button type="button" class="b b11" data-button="11" aria-label="SEQ: not used" disabled style="left:76.64cqw;top:24.7cqw;width:5.4cqw;height:5.2cqw"><span>SEQ</span></button>
+<button type="button" class="b b12" data-button="12" aria-label="PLAY STOP: start or stop (space)" title="PLAY STOP: start or stop (space)" style="left:82.77cqw;top:24.7cqw;width:5.4cqw;height:5.2cqw"><span>PLAY<br>STOP</span></button>
+<button type="button" class="b b13" data-button="13" aria-label="REC: reverse (down arrow)" title="REC: reverse (down arrow)" style="left:88.9cqw;top:24.7cqw;width:5.4cqw;height:5.2cqw"><span>REC</span></button>
+<button type="button" class="k" data-key="1" title="Jump to break 1 (1)" aria-label="Jump to break 1" style="left:7.9cqw;top:35.9cqw;width:4.4cqw;height:10.3cqw"><i></i><kbd>1</kbd></button>
+<button type="button" class="k" data-key="3" title="Jump to break 2 (2)" aria-label="Jump to break 2" style="left:13.6cqw;top:35.9cqw;width:4.4cqw;height:10.3cqw"><i></i><kbd>2</kbd></button>
+<button type="button" class="k" data-key="5" title="Jump to break 3 (3)" aria-label="Jump to break 3" style="left:19.3cqw;top:35.9cqw;width:4.4cqw;height:10.3cqw"><i></i><kbd>3</kbd></button>
+<button type="button" class="k" data-key="8" title="Jump to break 4 (4)" aria-label="Jump to break 4" style="left:30.7cqw;top:35.9cqw;width:4.4cqw;height:10.3cqw"><i></i><kbd>4</kbd></button>
+<button type="button" class="k" data-key="10" title="Jump to break 5 (5)" aria-label="Jump to break 5" style="left:36.4cqw;top:35.9cqw;width:4.4cqw;height:10.3cqw"><i></i><kbd>5</kbd></button>
+<button type="button" class="k" data-key="13" title="Jump to break 6 (6)" aria-label="Jump to break 6" style="left:47.8cqw;top:35.9cqw;width:4.4cqw;height:10.3cqw"><i></i><kbd>6</kbd></button>
+<button type="button" class="k" data-key="15" title="Jump to break 7 (7)" aria-label="Jump to break 7" style="left:53.5cqw;top:35.9cqw;width:4.4cqw;height:10.3cqw"><i></i><kbd>7</kbd></button>
+<button type="button" class="k" data-key="17" title="Jump to break 8 (8)" aria-label="Jump to break 8" style="left:59.2cqw;top:35.9cqw;width:4.4cqw;height:10.3cqw"><i></i><kbd>8</kbd></button>
+<button type="button" class="k" data-key="20" title="Jump to break 9 (9)" aria-label="Jump to break 9" style="left:70.6cqw;top:35.9cqw;width:4.4cqw;height:10.3cqw"><i></i><kbd>9</kbd></button>
+<button type="button" class="k" data-key="22" title="Jump to break 10 (0)" aria-label="Jump to break 10" style="left:76.3cqw;top:35.9cqw;width:4.4cqw;height:10.3cqw"><i></i><kbd>0</kbd></button>
+<button type="button" class="k" data-key="25" title="Jump to break 11 (-)" aria-label="Jump to break 11" style="left:87.7cqw;top:35.9cqw;width:4.4cqw;height:10.3cqw"><i></i><kbd>-</kbd></button>
+<button type="button" class="k" data-key="0" title="Braker (A)" aria-label="Braker" style="left:4.95cqw;top:47.4cqw;width:4.6cqw;height:10.7cqw"><i></i><kbd>A</kbd></button>
+<button type="button" class="k" data-key="2" title="Stutter 16 (S)" aria-label="Stutter 16" style="left:10.65cqw;top:47.4cqw;width:4.6cqw;height:10.7cqw"><i></i><kbd>S</kbd></button>
+<button type="button" class="k" data-key="4" title="Stutter triplet (D)" aria-label="Stutter triplet" style="left:16.35cqw;top:47.4cqw;width:4.6cqw;height:10.7cqw"><i></i><kbd>D</kbd></button>
+<button type="button" class="k" data-key="6" title="Stutter 32 (F)" aria-label="Stutter 32" style="left:22.05cqw;top:47.4cqw;width:4.6cqw;height:10.7cqw"><i></i><kbd>F</kbd></button>
+<button type="button" class="k" data-key="7" title="Pitch down (G)" aria-label="Pitch down" style="left:27.75cqw;top:47.4cqw;width:4.6cqw;height:10.7cqw"><i></i><kbd>G</kbd></button>
+<button type="button" class="k" data-key="9" title="Pitch up (H)" aria-label="Pitch up" style="left:33.45cqw;top:47.4cqw;width:4.6cqw;height:10.7cqw"><i></i><kbd>H</kbd></button>
+<button type="button" class="k" data-key="11" title="Gate (J)" aria-label="Gate" style="left:39.15cqw;top:47.4cqw;width:4.6cqw;height:10.7cqw"><i></i><kbd>J</kbd></button>
+<button type="button" class="k" data-key="12" title="Filter down (K)" aria-label="Filter down" style="left:44.85cqw;top:47.4cqw;width:4.6cqw;height:10.7cqw"><i></i><kbd>K</kbd></button>
+<button type="button" class="k" data-key="14" title="Filter up (Z)" aria-label="Filter up" style="left:50.55cqw;top:47.4cqw;width:4.6cqw;height:10.7cqw"><i></i><kbd>Z</kbd></button>
+<button type="button" class="k" data-key="16" title="Mangle (X)" aria-label="Mangle" style="left:56.25cqw;top:47.4cqw;width:4.6cqw;height:10.7cqw"><i></i><kbd>X</kbd></button>
+<button type="button" class="k" data-key="18" title="Flange (C)" aria-label="Flange" style="left:61.95cqw;top:47.4cqw;width:4.6cqw;height:10.7cqw"><i></i><kbd>C</kbd></button>
+<button type="button" class="k" data-key="19" title="Deep flange (V)" aria-label="Deep flange" style="left:67.65cqw;top:47.4cqw;width:4.6cqw;height:10.7cqw"><i></i><kbd>V</kbd></button>
+<button type="button" class="k" data-key="21" title="Half speed (B)" aria-label="Half speed" style="left:73.35cqw;top:47.4cqw;width:4.6cqw;height:10.7cqw"><i></i><kbd>B</kbd></button>
+<button type="button" class="k" data-key="23" title="Bitcrush (N)" aria-label="Bitcrush" style="left:79.05cqw;top:47.4cqw;width:4.6cqw;height:10.7cqw"><i></i><kbd>N</kbd></button>
+<button type="button" class="k" data-key="24" title="Echo (M)" aria-label="Echo" style="left:84.75cqw;top:47.4cqw;width:4.6cqw;height:10.7cqw"><i></i><kbd>M</kbd></button>
+<button type="button" class="k" data-key="26" title="Reverse (,)" aria-label="Reverse" style="left:90.45cqw;top:47.4cqw;width:4.6cqw;height:10.7cqw"><i></i><kbd>,</kbd></button>
+<p id="message" role="status">Loading…</p>
+</div></main>
+<p class="help turn">Turn your phone sideways for a bigger FM-1.</p>
+<p class="help mouse"><b>Space</b> to play, <b>arrow keys</b> to drive. Numbers jump to a break, and hold the letters on the keys for FX. Drag the knobs, or scroll over them.</p>
+<p class="help touch">Press <b>PLAY</b>, then hold <b>GLO</b> to drive and <b>OCT− OCT+</b> to steer. Top keys jump to a break, and hold the bottom ones for FX.</p>
+<a class="sheet" href="../controls.svg"><img src="../controls.svg" width="1600" height="720" alt="What the controls do: steer with OCT− and OCT+, drive with GLO, reverse with REC. Top keys jump to a break, bottom keys are FX while held."></a>
+<script src="core.js"></script>
+<script src="play.js"></script>
+</body>
+</html>
