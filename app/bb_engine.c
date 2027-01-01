@@ -18,7 +18,8 @@
  * Two phases run: the clock (the beat grid, always at tempo) and the play
  * position, which HALF / BRAKE / STRETCH slow down or hold and which snaps
  * back onto the clock when they are released. MANGLE makes a 16th play
- * another slice of the bar: its window is decoded from there, with a shift.
+ * something else (struct bb_chop): another slice of the bar, a part of it
+ * several times, backwards, or a neighbouring beat's.
  *
  * MIDI clock (24 ticks a beat) steers the beat grid when there is one: each
  * tick is stamped with the block it arrived in, and a loop nudges the tempo
@@ -35,6 +36,7 @@ enum {
     GROUP = 20, GROUPS = BB_SB_FRAMES / GROUP,  /* 20-sample groups, 32 per superblock */
     WIN_SB = 4, WIN = WIN_SB * BB_SB_FRAMES,     /* window: up to 4 superblocks */
     HEAD = 3 * GROUP,                            /* start of the bar, for the crossfade over the bar line */
+    EDGE = 16,                                   /* crossfade between MANGLE's repeats, in native samples (a power of two) */
     XF = 96,                                     /* crossfade into a new beat, in output samples */
     BUDGET = 8                                   /* groups decoded per block (a 16th needs <= 132) */
 };
@@ -42,7 +44,9 @@ enum {
 struct win {
     int16_t pcm[WIN], head[HEAD];
     int32_t first, count;                        /* decoded so far: native samples first.. */
-    int32_t shift;                               /* MANGLE: source 16th minus this 16th, native samples */
+    int32_t start, src0, part;                   /* native samples: this 16th, the slice it plays, and the part that repeats */
+    unsigned div;                                /* how many times */
+    int rev;
     int region, step, wants_head, head_done;
     unsigned grid;
     int32_t sb, last_sb;                         /* incremental decoder: superblock and group next */
@@ -138,10 +142,32 @@ static FM1_AUDIO_CODE void decode_group(const uint8_t *sb, unsigned g, int32_t h
     h[0] = h0; h[1] = h1; h[2] = h2; h[3] = h3; w[0] = w0; w[1] = w1; w[2] = w2; w[3] = w3;
 }
 
-/* Native samples for slice s, played from source slice src (MANGLE, else src = s):
- * the source's own, interpolation margins and the crossfade tail. */
-static FM1_AUDIO_CODE void start_fill(struct win *w, int region, int s, int src)
+static FM1_AUDIO_CODE unsigned rnd(void)
 {
+    uint32_t r = e.rng;
+    r ^= r << 13; r ^= r >> 17; r ^= r << 5;
+    return e.rng = r;
+}
+/* The beat for a 16th, by the weights here; steal 1..3: that nearest neighbour instead. */
+static FM1_AUDIO_CODE int pick(unsigned steal)
+{
+    uint32_t r = rnd() & 0xffffU;
+    int id = 0, over = e.over;
+    unsigned b = e.wact, n = over >= 0 ? e.spot[over].n : e.wn[b];
+    const uint32_t *cum = over >= 0 ? e.spot[over].cum : e.wcum[b];
+    const uint16_t *ids = over >= 0 ? e.spot[over].id : e.wid[b];
+    for (unsigned k = 0; k < n; ++k)
+        if (r < cum[k] || k == n - 1) { id = ids[k]; break; }
+    if (steal && steal < n) id = ids[steal];
+    return id >= e.pack->count ? 0 : id;
+}
+
+/* Native samples for slice s, as MANGLE wants it in that bar (else itself):
+ * the source's own, interpolation margins and the crossfade tail. */
+static FM1_AUDIO_CODE void start_fill(struct win *w, int s, uint32_t bar)
+{
+    struct bb_chop c = bb_fx_chop(s, e.grid, bar);
+    int region = pick(c.steal), src = c.src;
     uint32_t frames = e.pack->frames, grid = e.grid;
     uint32_t tail = (uint32_t)(((uint64_t)XF * e.inc * frames) >> 32) + 4U;
     int32_t n0 = (int32_t)((uint32_t)src * frames / grid) - 2;
@@ -154,7 +180,10 @@ static FM1_AUDIO_CODE void start_fill(struct win *w, int region, int s, int src)
     w->first = w->sb * BB_SB_FRAMES;
     w->count = 0;
     w->group = 0;
-    w->shift = (int32_t)((uint32_t)src * frames / grid) - (int32_t)((uint32_t)s * frames / grid);
+    w->start = (int32_t)((uint32_t)s * frames / grid);
+    w->src0 = (int32_t)((uint32_t)src * frames / grid);
+    w->div = c.div; w->rev = c.rev;
+    w->part = (int32_t)(frames / grid / c.div);
     w->region = region;
     w->step = s;
     w->grid = grid;
@@ -201,29 +230,35 @@ static FM1_AUDIO_CODE int32_t at(const struct win *w, int32_t n)
  * product inside 32 bits. */
 static FM1_AUDIO_CODE int32_t sample(const struct win *w, int32_t n, int32_t f)
 {
-    n += w->shift;
     int32_t ym1 = at(w, n - 1), y0 = at(w, n), y1 = at(w, n + 1), y2 = at(w, n + 2);
     int32_t c1 = y1 - ym1, c2 = 2 * ym1 - 5 * y0 + 4 * y1 - y2, c3 = (y2 - ym1) + 3 * (y0 - y1);
     int32_t v = ((((c3 * f) >> 11) + c2) * f >> 11) + c1;
     return ((v * f >> 11) + 2 * y0) >> 1;
 }
 
-static FM1_AUDIO_CODE unsigned rnd(void)
+/* rel + f/2048 native samples into the part a slice plays. */
+static FM1_AUDIO_CODE int32_t part(const struct win *w, int32_t rel, int32_t f)
 {
-    uint32_t r = e.rng;
-    r ^= r << 13; r ^= r >> 17; r ^= r << 5;
-    return e.rng = r;
+    if (w->rev) { rel = w->part - rel; if (f) { --rel; f = 2048 - f; } }
+    return sample(w, w->src0 + rel, f);
 }
-static FM1_AUDIO_CODE int pick(void)
+/* What window w plays at position n + f/2048 of the bar. */
+static FM1_AUDIO_CODE int32_t play(const struct win *w, int32_t n, int32_t f)
 {
-    uint32_t r = rnd() & 0xffffU;
-    int id = 0, over = e.over;
-    unsigned b = e.wact, n = over >= 0 ? e.spot[over].n : e.wn[b];
-    const uint32_t *cum = over >= 0 ? e.spot[over].cum : e.wcum[b];
-    const uint16_t *ids = over >= 0 ? e.spot[over].id : e.wid[b];
-    for (unsigned k = 0; k < n; ++k)
-        if (r < cum[k] || k == n - 1) { id = ids[k]; break; }
-    return id >= e.pack->count ? 0 : id;
+    int32_t rel = n - w->start;
+    unsigned rep = 0;
+    while (rep + 1U < w->div && rel >= w->part) { rel -= w->part; ++rep; }
+    int32_t v = part(w, rel, f);
+    if (rep && rel < EDGE) {                     /* from the end of the last repeat into this one */
+        int32_t t = rel * 2048 + f, all = EDGE * 2048;
+        v = (v * t + part(w, rel + w->part, f) * (all - t)) / all;
+    }
+    return v;
+}
+/* Do two windows carry straight on from one another? */
+static FM1_AUDIO_CODE int joined(const struct win *a, const struct win *b)
+{
+    return a->region == b->region && a->src0 - a->start == b->src0 - b->start && a->div * b->div == 1U && !a->rev && !b->rev;
 }
 
 /* ── The snare, for ROLL ─────────────────────────────────────────────────
@@ -266,13 +301,13 @@ static FM1_AUDIO_CODE void enter_step(int s)
     /* Normally the next 16th was picked and decoded during this one; after
      * a start, a tempo jump or a snap back onto the clock it is done here, at once. */
     if (e.next->step != s || e.next->grid != e.grid || e.next->region < 0)
-        start_fill(e.next, pick(), s, bb_fx_source_step(s, e.grid, e.play_bar));
+        start_fill(e.next, s, e.play_bar);
     fill(e.next, ~0U);
     struct win *t = e.prev;
     e.prev = e.cur; e.cur = e.next; e.next = t;
     e.cut = 0;
     int n = (int)((unsigned)(s + 1) % e.grid);
-    start_fill(e.next, pick(), n, bb_fx_source_step(n, e.grid, e.play_bar + (n == 0)));
+    start_fill(e.next, n, e.play_bar + (n == 0));
     e.step = s;
     e.shown_region = e.cur->region;
     e.shown_step = (uint8_t)s;
@@ -285,7 +320,7 @@ static FM1_AUDIO_CODE void change_now(void)
     uint32_t into = e.phase - (uint32_t)(((uint64_t)(uint32_t)s << 32) / e.grid);
     if (s < 0 || e.cur->region < 0 || into > GRACE * e.inc) return;
     struct win *t = e.prev;
-    start_fill(t, pick(), s, bb_fx_source_step(s, e.grid, e.play_bar));
+    start_fill(t, s, e.play_bar);
     fill(t, ~0U);
     e.prev = e.cur; e.cur = t;
     e.cut = into;
@@ -454,14 +489,15 @@ FM1_AUDIO_CODE void bb_render(int32_t *output, unsigned frames)
 {
     follow(frames);
     if (!e.pack || !e.playing) {
-        for (unsigned i = 0; i < frames * 2U; ++i) output[i] = 0;
+        struct bb_clock still = {e.clock, e.inc, e.clock_bar};
+        for (unsigned i = 0; i < frames; ++i) output[2 * i] = output[2 * i + 1] = e.pack ? bb_fx_idle(&still) * 256 : 0;
         return;
     }
     if (e.jump) {
         e.jump = 0;
         if (e.step >= 0 && e.next->region >= 0) {
             int s = e.next->step;
-            start_fill(e.next, pick(), s, bb_fx_source_step(s, e.grid, e.play_bar + (s == 0)));
+            start_fill(e.next, s, e.play_bar + (s == 0));
             e.hurry = 1;
         }
     }
@@ -481,13 +517,13 @@ FM1_AUDIO_CODE void bb_render(int32_t *output, unsigned frames)
         if (s != e.step) enter_step(s);
         uint64_t x = (uint64_t)e.phase * nframes;               /* native position, 32.32 */
         int32_t n = (int32_t)(x >> 32), f = (int32_t)((x >> 21) & 0x7ffU);
-        int32_t v = sample(e.cur, n, f);
+        int32_t v = play(e.cur, n, f);
         uint32_t into = e.phase - (uint32_t)(((uint64_t)(uint32_t)s << 32) / e.grid);
         into -= e.cut;
-        if (into < xf && e.prev->region >= 0 && (e.prev->region != e.cur->region || e.prev->shift != e.cur->shift)) {
+        if (into < xf && e.prev->region >= 0 && !joined(e.prev, e.cur)) {
             int32_t t = (int32_t)(((uint64_t)into << 14) / xf);     /* Q14: products stay in 32 bits */
             /* the previous 16th carries on; over the bar line it carries on into its next bar */
-            v = (v * t + sample(e.prev, s == 0 && !e.cut ? n + (int32_t)nframes : n, f) * (16384 - t)) >> 14;
+            v = (v * t + play(e.prev, s == 0 && !e.cut ? n + (int32_t)nframes : n, f) * (16384 - t)) >> 14;
         }
         clock.phase = e.clock; clock.inc = e.inc; clock.bar = e.clock_bar;
         int32_t q = bb_fx_process(clamp16(v), &clock) * 256;   /* Q23 */

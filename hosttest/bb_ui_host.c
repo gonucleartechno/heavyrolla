@@ -46,7 +46,8 @@ int fm1_screen_pending(void) { return 0; }
 void fm1_screen_init(void) {}
 void fm1_screen_fill(unsigned x, unsigned y, unsigned w, unsigned h, uint16_t c) { for (unsigned j = y; j < y + h; ++j) for (unsigned i = x; i < x + w; ++i) screen[j * 240 + i] = c; }
 void fm1_controls_init(void) {}
-void fm1_controls_read(struct fm1_controls *c) { *c = panel; memset(panel.encoders, 0, sizeof panel.encoders); }
+static int flicker;                                      /* of the analogue readings */
+void fm1_controls_read(struct fm1_controls *c) { *c = panel; if (flicker) { c->knob = (uint16_t)(500 + rand() % 3); c->battery = (uint16_t)(800 + rand() % 2); } memset(panel.encoders, 0, sizeof panel.encoders); }
 void fm1_led_set(unsigned k, int on) { if (on) lights[k / 32] |= 1U << (k % 32); else lights[k / 32] &= ~(1U << (k % 32)); }
 int bb_upload_poll(unsigned *p) { *p = 0; return BB_UPLOAD_IDLE; }
 int groove_master_update(unsigned v) { (void)v; return 0; }
@@ -54,9 +55,11 @@ int groove_master_update(unsigned v) { (void)v; return 0; }
 static const char *dir;
 static FILE *audio;
 static unsigned frame;
+static int loudest;                                      /* of the last run() */
 static double samples, daw, daw_bpm;                       /* a DAW sending MIDI clock, 0: none */
 static void run(unsigned ms)
 {
+    loudest = 0;
     for (uint32_t end = clock_ms + ms; clock_ms < end;) {
         groove_screen_control();
         clock_ms += 25;
@@ -66,6 +69,7 @@ static void run(unsigned ms)
             bb_render(out, FM1_BLOCK_FRAMES);
             for (daw += daw_bpm * 24 / 60 * FM1_BLOCK_FRAMES / 44100; daw >= 1; --daw) { uint8_t tick = 0xf8; bb_sync_midi(1, &tick, 1); }
             if (e.decoded_this_block > e.decoded_peak) e.decoded_peak = e.decoded_this_block;
+            for (unsigned i = 0; i < FM1_BLOCK_FRAMES; ++i) if (abs(out[2 * i] / 256) > loudest) loudest = abs(out[2 * i] / 256);
             for (unsigned i = 0; audio && i < FM1_BLOCK_FRAMES; ++i) { int16_t v = (int16_t)(out[2 * i] / 256); fwrite(&v, 2, 1, audio); }
         }
         if (dir && clock_ms % 100 == 0) {
@@ -88,7 +92,7 @@ static int failures;
 int main(int argc, char **argv)
 {
     if (argc < 2) return 2;
-    dir = argc > 2 ? argv[2] : NULL;
+    const char *shots = dir = argc > 2 ? argv[2] : NULL;
     memset(flash, 0xff, sizeof flash);
     FILE *f = fopen(argv[1], "rb"); if (!f || !fread(flash, 1, sizeof flash, f)) return 1; fclose(f);
     if (dir) { char p[512]; snprintf(p, sizeof p, "%s/audio.raw", dir); audio = fopen(p, "wb"); }
@@ -258,6 +262,52 @@ int main(int argc, char **argv)
     CHECK(!memcmp(&ui.spots[5], &original, sizeof original));
     panel.buttons = BUTTON(SAVE); run(100); panel.buttons = 0; run(100);
     CHECK(ui.started && ui.playing);                          /* later, SAVE just starts like any button */
+
+    /* The siren on its own: KNOB4 sounds at the logo, and carries on through PLAY and stop. */
+    panel.buttons = BUTTON(PLAY); run(100); panel.buttons = 0; run(1200);
+    CHECK(!ui.started); run(2000); CHECK(loudest == 0);
+    if (shots) { dir = shots; frame = 9000; }
+    turn(KNOB4, 20); run(300); CHECK(loudest > 2000 && !ui.started && !ui.playing && ui.fx_amount[3] > 0 && ui.word.sign == BB_SIGN_SIREN_FAST);
+    int alone = loudest;
+    run(2000); CHECK(loudest > alone / 2); dir = NULL;
+    turn(KNOB1, 20); turn(KNOB2, 20); turn(KNOB3, 20); CHECK(!ui.fx_amount[0] && !ui.fx_amount[1] && !ui.fx_amount[2] && !ui.started);
+    panel.buttons = BUTTON(PLAY); run(100); panel.buttons = 0; run(600); CHECK(ui.playing && ui.fx_amount[3] > 0 && loudest > 2000);
+    panel.buttons = BUTTON(PLAY); run(100); panel.buttons = 0; run(600); CHECK(!ui.playing); run(1500); CHECK(loudest > alone / 2);
+    panel.buttons = BUTTON(EDIT); run(100); panel.buttons = 0; CHECK(!ui.started && !ui.fx_amount[3]);
+    run(600); int echo = loudest; run(4000); run(500); printf("siren alone: %d, its echo after EDIT: %d, 5 s later: %d\n", alone, echo, loudest);
+    CHECK(echo > 0 && echo < alone && loudest == 0);
+    turn(KNOB4, -20); CHECK(ui.word.sign == BB_SIGN_SIREN_SLOW && ui.fx_amount[3] < 0); run(500); CHECK(loudest > 2000);
+    while (ui.fx_amount[3]) turn(KNOB4, 1);
+    run(4000); run(500); CHECK(loudest == 0 && !ui.started);
+    { uint8_t c[3] = {0xb0, 23, 110}; bb_sync_midi(1, c, 3); run(300); CHECK(loudest > 800); run(1500); CHECK(loudest > 1500 && !ui.started);   /* at once, then its echo joins in */ c[2] = 64; bb_sync_midi(1, c, 3); run(4500); run(500); CHECK(loudest == 0); }
+    panel.buttons = BUTTON(EDIT); run(100); panel.buttons = 0; CHECK(ui.started);     /* with no siren, EDIT starts like any button */
+
+    /* Power-on: PLAY starts on any of the named beats, and later from where it stopped. */
+    static unsigned times[256]; unsigned same_as_last = 0, different = 0, most = 0, ways = 0; int last = -1;
+    flicker = 1;
+    for (unsigned n = 0; n < 720; ++n) {
+        bb_engine_play(0); clock_ms = 1000; groove_screen_init();
+        run(3000); CHECK(!ui.started);
+        int at = -1;
+        panel.buttons = BUTTON(PLAY); run(25);
+        for (unsigned i = 0; i < pack.count; ++i) if (dist(i) < 0.001f) at = (int)i;
+        CHECK(ui.playing && at >= 0);
+        if (at < 0) break;
+        char called[13]; float nx, ny; bb_anchor(&pack, (unsigned)at, &nx, &ny, called); CHECK(called[0]);
+        CHECK(bb_engine_playing_region() == at || ui.blend > 0);
+        uint16_t ids[BB_MIX]; uint32_t w[BB_MIX]; unsigned k = mix_at(ui.x, ui.y, ids, w), known = 0;
+        for (unsigned i = 0; i < k; ++i) known |= ids[i] == bb_engine_playing_region() && w[i];
+        CHECK(known);                                        /* heard from the very first 16th */
+        different += !times[at]++; same_as_last += at == last; last = at; ways |= 1U << (unsigned)(ui.heading / 45);
+        if (times[at] > most) most = times[at];
+        panel.buttons = 0; run(50);
+    }
+    printf("720 starts, PLAY always after 3 s: %u different named beats, one of them %u times; %u times the same twice running\n", different, most, same_as_last);
+    unsigned named = 0; for (unsigned i = 0; i < pack.count; ++i) { char c[13]; float nx, ny; bb_anchor(&pack, i, &nx, &ny, c); named += c[0] != 0; }
+    CHECK(named == 40 && different == named && most < 36 && ways == 255 && same_as_last < 36);
+    panel.buttons = BUTTON(GLO); run(600); panel.buttons = 0; run(400); x = ui.x; y = ui.y;
+    panel.buttons = BUTTON(PLAY); run(50); panel.buttons = 0; run(3000); panel.buttons = BUTTON(PLAY); run(50); panel.buttons = 0;
+    CHECK(ui.playing && ui.x == x && ui.y == y);
     printf(failures ? "FAIL (%d)\n" : "PASS: %u frames\n", failures ? failures : frame);
     return failures != 0;
 }

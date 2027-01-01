@@ -33,7 +33,7 @@ static double render(double seconds, const char *name, int *peak, unsigned *clip
     if (wav_dir && name) {
         char path[512];
         snprintf(path, sizeof path, "%s/%s.wav", wav_dir, name);
-        for (char *c = path + strlen(wav_dir) + 1; *c; ++c) if (*c == ' ' || *c == '+') *c = *c == '+' ? 'p' : '_';
+        for (char *c = path + strlen(wav_dir) + 1; *c; ++c) if (*c == ' ' || *c == '+' || *c == '/') *c = *c == '+' ? 'p' : '_';
         wav = fopen(path, "wb");
         uint32_t bytes = blocks * FM1_BLOCK_FRAMES * 2;
         fwrite("RIFF", 1, 4, wav); put32(wav, 36 + bytes); fwrite("WAVEfmt ", 1, 8, wav);
@@ -130,13 +130,6 @@ int main(int argc, char **argv)
         snprintf(name, sizeof name, "preset %s", bb_preset_names[pr]);
         double rms = render(1.5, name, &peak, &clipped);
         unsigned grid = e.grid;
-        if (!strcmp(bb_preset_names[pr], "STRETCH 75%")) {
-            uint32_t l0 = e.clock - e.phase;
-            render(1, NULL, &peak, &clipped);
-            double l = (double)(uint32_t)(e.clock - e.phase - l0) / e.inc / FM1_SAMPLE_RATE;
-            printf("preset STRETCH 75%%: falls %.2f s behind per second (expected 0.75)\n", l);
-            if (l < 0.7 || l > 0.8) { printf("FAIL: stretch 75%% speed\n"); ++failures; }
-        }
         bb_fx_set(amount, -1, 160);
         check(name, rms, peak, clipped, dry * 0.05);
         if (!strcmp(bb_preset_names[pr], "MANGLE 1/3") && grid != 12) { printf("FAIL: MANGLE 1/3 grid %u\n", grid); ++failures; }

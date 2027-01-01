@@ -26,7 +26,7 @@ To leave, install any other firmware the same way, or go back to the original V1
 | **GLO** | Drive. Let go and you stop, and stay on that beat |
 | **REC** | Reverse |
 | **PLAY** | Start. Again: stop, back at the logo |
-| **White keys** | 16 FX, while held: braker, stutter 16, stutter triplet, stutter 32, pitch down, pitch up, gate, filter down, filter up, mangle, flange, deep flange, half speed, quarter speed, echo, reverse |
+| **White keys** | 16 FX, while held: braker, stutter 16, stutter triplet, stutter 32, pitch down, pitch up, gate, filter down, filter up, mangle, flange, deep flange, half speed, bitcrush, echo, reverse |
 | **FX** | A random one of those, while held |
 | **Black keys** | Jump to one of 11 spots. The break switches on the next 16th, in time, so you can juggle them |
 | **SAVE**, then a black key | Save where you are to that key. SAVE again cancels |
@@ -34,7 +34,7 @@ To leave, install any other firmware the same way, or go back to the original V1
 | **KNOB1** | Low pass ← off → high pass |
 | **KNOB2** | Mangle ← off → roll |
 | **KNOB3** | Stretch ← off → flanger |
-| **KNOB4** | Slow siren ← off → fast siren |
+| **KNOB4** | Slow siren ← off → fast siren. Works with the beats stopped too, as a dub siren |
 | **EDIT** | All four knobs off |
 | **PRESETS** | Tempo (a MIDI clock takes over while there is one) |
 | **ALGORITHM** | Blend: how far neighbouring beats mix in |

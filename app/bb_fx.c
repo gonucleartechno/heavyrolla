@@ -12,7 +12,7 @@
 #include "bb_fx_tables.inc"
 
 /* Internal effects. Knob-style ones also run in a preset, at a fixed amount. */
-enum { GATE, FLANGE, FILTER, ROLL, PITCH_UP, PITCH_DOWN, MANGLE, SIREN, KSTRETCH, FILTER_DOWN, HIPASS, FILTER_UP };
+enum { GATE, FLANGE, FILTER, ROLL, PITCH_UP, PITCH_DOWN, MANGLE, SIREN, KSTRETCH, FILTER_DOWN, HIPASS, FILTER_UP, CRUSH };
 enum { REVERSE, ECHO, STRETCH, BRAKE, CAVE_UNUSED, STUT8, STUT16, STUT32, HALF, SPINBACK, STUT12 };   /* CAVE removed: on no key */
 
 /* The knob FX: two per knob, one each side of centre (bb_knob_pairs). */
@@ -33,12 +33,12 @@ static const struct preset presets[BB_PRESETS] = {
     {P_PUNCH, BRAKE, 0}, {P_PUNCH, STUT16, 0}, {P_PUNCH, STUT12, 0}, {P_PUNCH, STUT32, 0},
     {P_KNOB, PITCH_DOWN, 100}, {P_KNOB, PITCH_UP, 100}, {P_KNOB, GATE, 100}, {P_KNOB, FILTER_DOWN, 100},
     {P_KNOB, FILTER_UP, 100}, {P_MANGLE, 16, 100}, {P_KNOB, FLANGE, 8}, {P_KNOB, FLANGE, 62},
-    {P_PUNCH, STRETCH, 50}, {P_PUNCH, STRETCH, 25}, {P_PUNCH, ECHO, 0}, {P_PUNCH, REVERSE, 0}};
+    {P_PUNCH, STRETCH, 50}, {P_KNOB, CRUSH, 100}, {P_PUNCH, ECHO, 0}, {P_PUNCH, REVERSE, 0}};
 /* STRETCH n%: stretched by n%, i.e. 50% plays at half speed, 75% at quarter speed. */
 const char *const bb_preset_names[BB_PRESETS] = {
     "BRAKER", "STUTTER 16", "STUTTER 8 1/3", "STUTTER 32", "PITCH DOWN 16", "PITCH UP 16", "GATE 16",
     "FILTER ROLL DOWN", "FILTER ROLL HIPASS", "MANGLE 100%", "FLANGE 8", "FLANGE 62",
-    "STRETCH 50%", "STRETCH 75%", "ECHO", "REVERSE"};
+    "STRETCH 50%", "CRUSH", "ECHO", "REVERSE"};
 
 enum {
     SR = FM1_SAMPLE_RATE,
@@ -67,6 +67,8 @@ struct slot {
     uint32_t lfo_n;                              /* samples since a filter roll started */
     int16_t *cap;                                /* SLOT_CAP */
     uint32_t cap_len, cap_pos, cap_have;         /* capture length (11 kHz samples), read position (Q8, ROLL Q20), filled so far */
+    int32_t held;                                /* CRUSH: the sample it holds, and for how much longer */
+    unsigned hold;
     int cap_on, pitch_dir, pitch_semi;
     uint32_t pitch_slot, pitch_n;                /* slot length and position (output samples) */
     unsigned grain_phase;
@@ -87,8 +89,8 @@ static struct {
     uint32_t siren_lfo, siren_toggle, wa, wb, ta, tb, siren_shared;
     int siren_running;
     /* mangle */
-    uint32_t mangle_bar, mangle_q, mangle_grid;
-    int8_t perm[BB_STEPS];
+    uint32_t mangle_bar, mangle_amount, mangle_grid;
+    struct bb_chop chop[BB_STEPS];
     int mangle_valid;
     /* punch */
     int held, choice;
@@ -285,6 +287,20 @@ static FM1_AUDIO_CODE int32_t knob(struct slot *s, int32_t x, unsigned amount, c
         ++s->lfo_n;
         return soft(biquad(s, filter_lp_q14 + 5 * i, x) * 7 / 10) * 10 / 7;
     }
+    case CRUSH: {                                    /* fewer and fewer samples and levels, over a bar: 9 kHz down to 900 Hz */
+        uint32_t bar_out = 0xffffffffU / c->inc, i = s->lfo_n < bar_out ? (uint32_t)((uint64_t)s->lfo_n * 127U / bar_out) : 127U;
+        ++s->lfo_n;
+        /* The levels are shares of how loud the beat is just now (1/48 down to 1/5), so a quiet one is not swallowed. */
+        int32_t a = x < 0 ? -x : x;
+        s->gate_env = a > s->gate_env ? a : s->gate_env - (s->gate_env >> 12);
+        if (!s->hold) {
+            int32_t level = s->gate_env / (48 - (int32_t)(i * 43U / 127U)) + 16, half = x < 0 ? -level / 2 : level / 2;
+            s->held = (x + half) / level * level;
+            s->hold = 5U + i * i * 44U / 16129U;
+        }
+        --s->hold;
+        return s->held;
+    }
     case ROLL: {                                     /* loop this beat's snare, at its own tempo */
         if (!s->cap_on) {
             s->cap_len = bb_engine_snare_start();
@@ -412,7 +428,7 @@ static FM1_AUDIO_CODE void slot_reset(struct slot *s, int effect)
 {
     s->choice = effect;
     s->cap_on = 0; s->lfo_n = 0; s->pitch_dir = 0; s->grain_phase = 0;
-    s->z1 = s->z2 = 0; s->gate_env = 0;
+    s->z1 = s->z2 = 0; s->gate_env = 0; s->hold = 0;
 }
 
 /* A knob FX: map the knob's type and amount onto an internal effect. */
@@ -472,6 +488,17 @@ FM1_AUDIO_CODE int32_t bb_fx_process(int32_t dry, const struct bb_clock *c)
     return fx_clamp(out);
 }
 
+FM1_AUDIO_CODE int32_t bb_fx_idle(const struct bb_clock *c)
+{
+    const struct params *p = &par[par_act];
+    int32_t out = 0;
+    for (unsigned k = 0; k < BB_KNOBS; ++k)          /* at 0 as well: its echoes die away */
+        if (p->type[k] == K_SIREN_SLOW || p->type[k] == K_SIREN_FAST)
+            out = knob_fx(&fx.knob[k], p->type[k], p->amount[k], out, c, 40U + p->bpm_index);
+    ++fx.hist_phase;
+    return fx_clamp(out);
+}
+
 FM1_AUDIO_CODE uint32_t bb_fx_speed(int *relock)
 {
     const struct params *p = &par[par_act];
@@ -502,31 +529,62 @@ FM1_AUDIO_CODE unsigned bb_fx_grid(void)
     return held >= 0 && presets[held].kind == P_MANGLE ? presets[held].effect : BB_STEPS;
 }
 
-FM1_AUDIO_CODE int bb_fx_source_step(int step, unsigned grid, uint32_t bar)
+/* MANGLE: a new pattern for every bar. Turning the knob up adds to it:
+ *   up to a third   the beats stay put, and the hits between them move;
+ *   then            the beats go too, with repeats inside a 16th and backwards hits;
+ *   the last third  more and faster repeats, and hits of the beats next door in
+ *                   their own places: no more moving about, so the groove holds.
+ * The second half of every fourth bar is a fill: half as much again. The dice
+ * fall the same way for a bar whatever the amount, so the knob only ever adds. */
+static FM1_AUDIO_CODE uint32_t dice(uint32_t *r)
+{
+    *r ^= *r << 13; *r ^= *r >> 17; *r ^= *r << 5;
+    return *r >> 8;
+}
+static FM1_AUDIO_CODE void mangle(uint32_t bar, unsigned amount, unsigned grid)
+{
+    uint32_t r = (bar * 2654435761U) ^ 0x9e3779b9U;
+    if (!r) r = 1;
+    (void)dice(&r); (void)dice(&r);
+    struct bb_chop last = {0, 1, 0, 0};
+    for (unsigned i = 0; i < grid; ++i) {
+        unsigned moved = dice(&r) % 100U, kind = dice(&r) % 100U, where = dice(&r), back = dice(&r) % 100U;
+        unsigned again = dice(&r) % 100U, times = dice(&r) % 100U, steal = dice(&r), on_beat = i % 4U == 0;
+        unsigned a = (bar & 3U) == 3U && i >= grid / 2U ? amount + amount / 2U : amount;
+        if (a > 100U) a = 100U;
+        unsigned deep = a > 33U ? a - 33U : 0, wild = a > 66U ? a - 66U : 0;
+        if (wild) { a = 66U; deep = 33U; }
+        struct bb_chop c = {(uint8_t)i, 1, 0, 0};
+        if (moved < (on_beat ? deep * 2U / 3U : a * 9U / 10U)) {
+            if (kind < 35U) { c.src = last.src; c.steal = last.steal; }           /* the last hit again */
+            else if (kind < 50U) c.src = (uint8_t)((last.src + (where & 1U ? 1U : grid - 1U)) % grid);    /* or next to it */
+            else if (where & 1U) c.src = (uint8_t)(((where >> 1) & 3U) * grid / 4U);   /* a beat: most likely a kick or a snare */
+            else c.src = (uint8_t)((where >> 1) % grid);
+        }
+        if (!on_beat && back < deep * 3U / 10U) c.rev = 1;
+        if (again < deep * 3U / 10U + wild / 2U) c.div = times < wild * 2U ? 4 : times & 1U ? 3 : 2;
+        if (c.src == i && steal % 100U < wild) c.steal = (uint8_t)(1U + (steal >> 8) % 3U);
+        fx.chop[i] = last = c;
+    }
+}
+FM1_AUDIO_CODE struct bb_chop bb_fx_chop(int step, unsigned grid, uint32_t bar)
 {
     const struct params *p = &par[par_act];
+    const struct bb_chop plain = {(uint8_t)step, 1, 0, 0};
     unsigned amount = 0, want = BB_STEPS;
     int held = held_preset(p);
     if (held >= 0) {
-        if (presets[held].kind != P_MANGLE) return step;
+        if (presets[held].kind != P_MANGLE) return plain;
         amount = presets[held].amount; want = presets[held].effect;
     } else
         for (unsigned k = 0; k < BB_KNOBS; ++k)
             if (p->type[k] == K_MANGLE && p->amount[k] > amount) amount = p->amount[k];
-    if (!amount || want != grid) return step;
-    uint32_t q = (amount + 5U) / 10U;
-    if (!fx.mangle_valid || fx.mangle_bar != bar || fx.mangle_q != q || fx.mangle_grid != grid) {
-        /* _rebuild_mangle_perm, seeded per bar */
-        uint32_t r = (bar * 2654435761U) ^ (q * 40503U) ^ (grid * 97U) ^ 0x9e3779b9U;
-        uint32_t prob = amount * 6000U;                  /* amount% * 0.6, out of 1,000,000 */
-        for (unsigned i = 0; i < grid; ++i) {
-            fx.perm[i] = (int8_t)i;
-            r ^= r << 13; r ^= r >> 17; r ^= r << 5;
-            if (r % 1000000U < prob) { r ^= r << 13; r ^= r >> 17; r ^= r << 5; fx.perm[i] = (int8_t)(r % grid); }
-        }
-        fx.mangle_valid = 1; fx.mangle_bar = bar; fx.mangle_q = q; fx.mangle_grid = grid;
+    if (!amount || want != grid) return plain;
+    if (!fx.mangle_valid || fx.mangle_bar != bar || fx.mangle_amount != amount || fx.mangle_grid != grid) {
+        mangle(bar, amount, grid);
+        fx.mangle_valid = 1; fx.mangle_bar = bar; fx.mangle_amount = amount; fx.mangle_grid = grid;
     }
-    return fx.perm[(unsigned)step % grid];
+    return fx.chop[(unsigned)step % grid];
 }
 
 /* ── Control task ──────────────────────────────────────────────────────── */

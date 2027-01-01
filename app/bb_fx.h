@@ -26,12 +26,17 @@ struct bb_clock { uint32_t phase, inc, bar; };
 
 /* Audio interrupt, called by the engine for every output sample. */
 FM1_AUDIO_CODE int32_t bb_fx_process(int32_t dry, const struct bb_clock *c);
+/* The same while the beats are stopped: the SIREN knob on its own. */
+FM1_AUDIO_CODE int32_t bb_fx_idle(const struct bb_clock *c);
 /* Playback speed the engine should use now (Q16, 65536 = normal, 0 = hold),
  * and 1 once when the engine should snap back onto the clock. */
 FM1_AUDIO_CODE uint32_t bb_fx_speed(int *relock);
 /* The slice grid of the bar: 16 (16ths), or 12 (8th triplets) while MANGLE 1/3 is held. */
 FM1_AUDIO_CODE unsigned bb_fx_grid(void);
-/* MANGLE: the slice of the bar that slice `step` (of `grid`) of bar `bar` should play. */
-FM1_AUDIO_CODE int bb_fx_source_step(int step, unsigned grid, uint32_t bar);
+/* MANGLE: what slice `step` (of `grid`) of bar `bar` should play: slice `src` of
+ * the bar, its first 1/div `div` times over, backwards if rev, and from the
+ * steal-th nearest other beat (0: whichever beat is due). */
+struct bb_chop { uint8_t src, div, rev, steal; };
+FM1_AUDIO_CODE struct bb_chop bb_fx_chop(int step, unsigned grid, uint32_t bar);
 
 #endif

@@ -6,6 +6,13 @@ Drive your futuristic battle-tank over a landscape of 180 breakbeats.
 2. Load the beats once from https://gonucleartechno.github.io/heavyrolla/ (Chrome or Edge, FM-1 on USB).
 3. Press PLAY.
 
+New in 1.2.0: more ways to wreck a break.
+
+- **Mangle** (KNOB2, turned left, and its white key) is all new: a different chop every bar. It starts subtle, then adds repeats, backwards hits and fills, then fast microfills and hits borrowed from the hills around you.
+- **Bitcrush** is on a white key, in place of the quarter-speed stretch (KNOB3 still goes that slow, or near enough).
+- **The siren** (KNOB4) plays with the beats stopped too, as a dub siren on its own. EDIT silences it.
+- Switch on and press PLAY: you start at a random named beat, not the same one every time.
+
 New in 1.1.1: a better snare roll (KNOB2, turned right).
 
 - It rolls the snare of the break you are on. Before, it often grabbed a kick, and kept it.

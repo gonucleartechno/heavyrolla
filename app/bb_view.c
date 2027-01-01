@@ -698,6 +698,16 @@ static void draw_sign(const struct bb_word *w, int cx, int cy)
             sin_cos(at + 0.17f * (float)d, &s, &c);
             put_line(6 * s, 12 - 6 * c, 78 * s, 12 - 40 * c, BRIGHT);
         } break; }
+    case BB_SIGN_CRUSH: {                                         /* a wave turns into bigger and bigger bricks */
+        float q = t > 1.5f ? 1 : t / 1.5f, w0 = 8 + 24 * q, x = -80, was = 0;
+        for (int i = 0; x < 80; ++i) {
+            float s, c, end = x + w0 > 80 ? 80 : x + w0, step = 4 + 14 * q;
+            sin_cos((x + w0 / 2) * 0.0589f + t * 5, &s, &c);
+            float y = s * 24 / step, to = step * (float)(int)(y < 0 ? y - 0.5f : y + 0.5f);
+            if (i) put_line(x, was, x, to, BRIGHT);
+            put_line(x, to, end, to, BRIGHT);
+            was = to; x = end;
+        } break; }
     case BB_SIGN_BLEND: put_box(-40 * (1 - a), 0, 34, 24, BRIGHT); put_box(40 * (1 - a), 0, 34, 24, a > 0.98f ? BRIGHT : MID); break;
     case BB_SIGN_WARP:                                            /* streaks past the windscreen */
         for (unsigned i = 0; i < 14; ++i) {

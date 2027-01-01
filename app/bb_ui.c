@@ -48,6 +48,7 @@ static struct bb_pack pack;
 struct word { const char *text; enum bb_sign sign; int amount; uint32_t start, until; };
 static struct {
     int have_pack, playing, rebind, started;     /* started: past the title */
+    int placed;                                  /* the first place is settled: see controls */
     int closing;                                 /* the title is coming back, since title_ms */
     float x, y, heading, speed, turn;            /* heading in degrees, 0 = north; speed and turn -1..1 */
     unsigned bpm, blend;
@@ -194,6 +195,17 @@ static void jump_to(unsigned anchor)
 {
     bb_anchor(&pack, anchor, &ui.x, &ui.y, NULL);
 }
+static unsigned any_named(void)                 /* a random beat with a name (if none has one, any) */
+{
+    unsigned named = 0, at = rnd() % pack.count;
+    for (unsigned i = 0; i < pack.count; ++i) {
+        char name[13];
+        float x, y;
+        bb_anchor(&pack, i, &x, &y, name);
+        if (name[0] && rnd() % ++named == 0) at = i;
+    }
+    return at;
+}
 static void jump_to_spot(const struct bb_spot *p)
 {
     ui.x = wrap(p->x / 10.0f, bound(0), bound(1));
@@ -206,7 +218,7 @@ static void jump_to_spot(const struct bb_spot *p)
 static const struct { uint8_t sign, amount; } preset_signs[BB_PRESETS] = {
     {BB_SIGN_BRAKE, 0}, {BB_SIGN_STUTTER4, 0}, {BB_SIGN_STUTTER3, 0}, {BB_SIGN_STUTTER8, 0},
     {BB_SIGN_FALL, 0}, {BB_SIGN_RISE, 0}, {BB_SIGN_GATE, 0}, {BB_SIGN_CLOSE, 0}, {BB_SIGN_OPEN, 0}, {BB_SIGN_MANGLE, 100},
-    {BB_SIGN_FLANGE, 25}, {BB_SIGN_FLANGE, 100}, {BB_SIGN_STRETCH, 40}, {BB_SIGN_STRETCH, 100}, {BB_SIGN_ECHO, 0}, {BB_SIGN_REVERSE, 0}};
+    {BB_SIGN_FLANGE, 25}, {BB_SIGN_FLANGE, 100}, {BB_SIGN_STRETCH, 40}, {BB_SIGN_CRUSH, 0}, {BB_SIGN_ECHO, 0}, {BB_SIGN_REVERSE, 0}};
 static const uint8_t knob_signs[BB_KNOB_FX] = {
     BB_SIGN_FLANGE, BB_SIGN_LOPASS, BB_SIGN_HIPASS, BB_SIGN_STRETCH, BB_SIGN_MANGLE, BB_SIGN_ROLL, BB_SIGN_SIREN_SLOW, BB_SIGN_SIREN_FAST};
 
@@ -252,7 +264,7 @@ static void bind_pack(void)
     ui.have_pack = !bb_pack_bind(&pack);
     bb_engine_bind(ui.have_pack ? &pack : NULL);
     ui.spacing = ui.have_pack ? bb_pack_spacing(&pack) : 1.0f;
-    ui.playing = ui.started = ui.closing = 0;    /* back to the title */
+    ui.playing = ui.started = ui.closing = ui.placed = 0;    /* back to the title */
     ui.ready_ms = 0;
     ui.spot_count = 0;
     ui.near = -1;
@@ -262,8 +274,8 @@ static void bind_pack(void)
     factory_spots();
     ui.x = (bound(0) + bound(1)) / 2;
     ui.y = (bound(2) + bound(3)) / 2;
-    if (ui.spot_count) jump_to_spot(&ui.spots[0]);    /* start on a named beat */
     bb_spots_load(&pack, ui.spots);
+    if (ui.spot_count) jump_to_spot(&ui.spots[0]);
     bb_view_reset();                             /* drop any half-drawn frame first */
     bb_view_init(&pack);
 }
@@ -276,6 +288,8 @@ void groove_screen_init(void)
     ui.bpm = 160; ui.blend = 25; ui.heading = 45; ui.near = -1;
     ui.preset = ui.shown_preset = -1;
     ui.rng = fm1_millis() | 1U;
+    unsigned spot;
+    ui.moves = bb_engine_moves(&spot);               /* only notes from now on move the tank */
     bb_fx_init();
     fm1_controls_init();
     lights_out();
@@ -300,6 +314,7 @@ static int accel(unsigned knob, int detents, uint32_t now)
     return detents * mul;
 }
 
+enum { KNOB_SIREN = 3 };                         /* KNOB4: it plays on its own at the title too */
 static int dead(unsigned k, int right) { return bb_knob_pairs[k][right] == BB_KNOB_ROLL ? ROLL_DEAD : KNOB_DEAD; }
 /* One FX knob. Coming back to centre it rests there, off, and it takes a
  * little more turning to start the effect on the other side. */
@@ -312,6 +327,13 @@ static void fx_knob(unsigned k, int detents, uint32_t now)
     ui.fx_turn[k] = to = to < -100 - left ? -100 - left : to > 100 + right ? 100 + right : to;
     int a = ui.fx_amount[k] = to > right ? to - right : to < -left ? to + left : 0;
     sign(a ? knob_signs[bb_knob_pairs[k][a > 0]] : BB_SIGN_OFF, a < 0 ? -a : a, now, 900U);
+}
+
+static void knobs_off(uint32_t now)
+{
+    memset(ui.fx_amount, 0, sizeof ui.fx_amount);
+    memset(ui.fx_turn, 0, sizeof ui.fx_turn);
+    sign(BB_SIGN_OFF, 0, now, 700U);
 }
 
 static float approach(float v, float to, float step) { return v < to ? (v + step > to ? to : v + step) : (v - step < to ? to : v - step); }
@@ -341,7 +363,7 @@ static void drive(float gas, float steer, float dt)
 
 static void start(uint32_t now)
 {
-    ui.playing = ui.started = 1; ui.closing = 0;
+    ui.playing = ui.started = ui.placed = 1; ui.closing = 0;
     ui.start_ms = now;
     bb_engine_play(1);
 }
@@ -364,6 +386,7 @@ static void follow_notes(uint32_t now)
     unsigned spot, moves = bb_engine_moves(&spot);
     if (moves != ui.moves && (int)spot < ui.spot_count) {
         jump_to_spot(&ui.spots[spot]);
+        ui.placed = 1;
         ui.near = -1;
         if (ui.started) sign(BB_SIGN_WARP, 0, now, 400U);
     }
@@ -375,7 +398,7 @@ static void follow_notes(uint32_t now)
         if (a == ui.fx_amount[k]) continue;
         ui.fx_amount[k] = a;
         ui.fx_turn[k] = a > 0 ? a + dead(k, 1) : a < 0 ? a - dead(k, 0) : 0;
-        if (ui.started) sign(a ? knob_signs[bb_knob_pairs[k][a > 0]] : BB_SIGN_OFF, a < 0 ? -a : a, now, 600U);
+        if (ui.started || k == KNOB_SIREN) sign(a ? knob_signs[bb_knob_pairs[k][a > 0]] : BB_SIGN_OFF, a < 0 ? -a : a, now, 600U);
     }
     int blend = bb_midi_cc(BB_KNOBS);
     if (blend >= 0) {
@@ -435,7 +458,17 @@ static void controls(uint32_t now, float dt)
             show(&ui.word, "SLOTS RESET", BB_SIGN_TEXT, 0, now, 2500U);
             return;
         }
-        if (!(pressed | keys)) return;
+        fx_knob(KNOB_SIREN, c.encoders[KNOB4], now);
+        if ((pressed & BUTTON(EDIT)) && ui.fx_amount[KNOB_SIREN]) { knobs_off(now); pressed &= ~BUTTON(EDIT); }
+        bb_fx_set(ui.fx_amount, -1, ui.bpm);
+        if (!(pressed | keys)) {
+            /* The first time, start on any of the named beats, facing any way. They take turns at random
+             * behind the logo, so it is when PLAY comes that picks one; the engine already knows it. The last
+             * bits of the volume and battery readings flicker, and make every power-on another order. */
+            ui.rng += c.knob + ((uint32_t)c.battery << 10);
+            if (!ui.placed) { jump_to(any_named()); ui.heading = (float)(rnd() % 360U); }
+            return;
+        }
         start(now);
         pressed &= ~BUTTON(PLAY);
     }
@@ -455,11 +488,7 @@ static void controls(uint32_t now, float dt)
         sign(BB_SIGN_BLEND, (int)ui.blend, now, 900U);
     }
     for (unsigned k = 0; k < BB_KNOBS; ++k) fx_knob(k, c.encoders[KNOB1 + k], now);
-    if (pressed & BUTTON(EDIT)) {
-        memset(ui.fx_amount, 0, sizeof ui.fx_amount);
-        memset(ui.fx_turn, 0, sizeof ui.fx_turn);
-        sign(BB_SIGN_OFF, 0, now, 700U);
-    }
+    if (pressed & BUTTON(EDIT)) knobs_off(now);
 
     /* Presets: the last white key pressed, while held; the FX button holds a random one. */
     for (unsigned i = 0; i < BB_PRESETS; ++i)
