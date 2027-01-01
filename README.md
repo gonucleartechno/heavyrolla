@@ -20,6 +20,8 @@ To leave, install any other firmware the same way, or go back to the original V1
 
 ## Controls
 
+<img src="docs/controls.svg" width="880" alt="The FM-1 in HEAVY ROLLA: steer with OCT− and OCT+, drive with GLO, reverse with REC. Black keys jump to a break, white keys are FX while held.">
+
 | Control | What it does |
 | --- | --- |
 | **OCT− / OCT+** | Steer (you can turn on the spot) |

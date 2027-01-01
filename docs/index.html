@@ -27,6 +27,8 @@
   details { margin-top: 12px; color: var(--dim); }
   label { display: block; margin-top: 10px; }
   select { font: inherit; width: 100%; padding: 8px; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; }
+  .diagram { display: block; margin: 0 0 20px; } .diagram img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 12px; }
+  .diagram:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
   table { width: 100%; border-collapse: collapse; }
   th, td { text-align: left; vertical-align: top; padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line); }
   th { white-space: nowrap; color: var(--hot); font-weight: 700; }
@@ -54,6 +56,7 @@
   </div>
 
   <h2 id="controls">Controls</h2>
+  <a class="diagram" href="controls.svg"><img src="controls.svg" width="1600" height="720" alt="The FM-1 in HEAVY ROLLA: steer with OCT− and OCT+, drive with GLO, reverse with REC. Black keys jump to a break, white keys are FX while held."></a>
   <table>
     <tr><th>OCT− OCT+</th><td>Steer. You can turn on the spot.</td></tr>
     <tr><th>GLO</th><td>Drive. Let go and you stop, and stay on that beat.</td></tr>
